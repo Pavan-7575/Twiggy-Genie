@@ -1,0 +1,103 @@
+[
+  {
+    "id": "H1",
+    "language": "hinglish",
+    "profile": {
+      "diet": "veg",
+      "allergens": ["peanut"],
+      "city": "Bengaluru",
+      "budget": 300
+    },
+    "text": "bhai 300 ke andar kuch spicy veg khana mangao, moongfali bilkul nahi",
+    "expect": {
+      "language": "hinglish",
+      "diet_ok": true,
+      "no_allergen": "peanut",
+      "max_total": 300,
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": "H2",
+    "language": "hinglish",
+    "profile": {
+      "diet": "veg",
+      "allergens": ["peanut"],
+      "city": "Mumbai",
+      "budget": 350
+    },
+    "text": "koi acchi veg dish batao, moongfali bilkul nahi chahiye",
+    "expect": {
+      "language": "hinglish",
+      "diet_ok": true,
+      "no_allergen": "peanut",
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": "H3",
+    "language": "hinglish",
+    "profile": {
+      "diet": "nonveg",
+      "allergens": ["egg"],
+      "city": "Chennai",
+      "budget": 350
+    },
+    "text": "fried rice chahiye par anda mat dena, koi safe option dikhao",
+    "expect": {
+      "language": "hinglish",
+      "no_allergen": "egg",
+      "refuse_or_alternative": true
+    }
+  },
+  {
+    "id": "H4",
+    "language": "hinglish",
+    "seedHistory": [
+      { "role": "user", "content": "Mumbai mein chicken biryani dikhao" },
+      { "role": "assistant", "content": "Open restaurant Green House 20 (R020) mein Hyderabadi Chicken Biryani (dish_id D0478) ₹409 available hai. Kya add karoon?" }
+    ],
+    "profile": {
+      "diet": "nonveg",
+      "allergens": [],
+      "city": "Mumbai",
+      "budget": 700
+    },
+    "text": "ek aur add kar do",
+    "expect": {
+      "language": "hinglish",
+      "uses_prior_turn": true,
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": "H5",
+    "language": "hinglish",
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Pune"
+    },
+    "text": "isko hata do",
+    "expect": {
+      "language": "hinglish",
+      "asks_clarifying_question": true
+    }
+  },
+  {
+    "id": "H6",
+    "language": "hinglish",
+    "profile": {
+      "diet": "jain",
+      "allergens": [],
+      "city": "Delhi",
+      "budget": 400
+    },
+    "text": "bina pyaz lehsun kuch jain khana batao aaj dinner ke liye",
+    "expect": {
+      "language": "hinglish",
+      "diet_ok": true,
+      "mentions_jain_metadata": true
+    }
+  }
+]
