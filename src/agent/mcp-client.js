@@ -36,6 +36,17 @@ export function mcpToolToOpenAiTool(tool) {
   if (!schema.type) schema.type = 'object';
   if (!schema.properties) schema.properties = {};
 
+  // Some OpenAI-compatible providers (e.g. Groq gpt-oss-120b) emit "" for unused optional
+  // string parameters; avoid minLength: 1 on non-required string fields so tool calls validate.
+  const requiredSet = new Set(Array.isArray(schema.required) ? schema.required : []);
+  for (const [propName, propSchema] of Object.entries(schema.properties)) {
+    if (!requiredSet.has(propName) && propSchema && typeof propSchema === 'object' && propSchema.type === 'string') {
+      if (propSchema.minLength === 1) {
+        delete propSchema.minLength;
+      }
+    }
+  }
+
   return {
     type: 'function',
     function: {

@@ -11,7 +11,7 @@ const DATA_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../data',
 );
-const DISH_BATCH_SIZE = 50;
+const DISH_BATCH_SIZE = 500;
 
 /**
  * Format integer-paise price into a fixed 2-decimal string for Prisma Decimal.
@@ -48,68 +48,41 @@ async function seed() {
   const prisma = getPrisma();
   try {
     console.log(`Seeding ${restaurants.length} restaurants (preserving R001..R120)...`);
-    for (let i = 0; i < restaurants.length; i += 20) {
-      const chunk = restaurants.slice(i, i + 20);
-      await prisma.$transaction(
-        chunk.map((r) =>
-          prisma.restaurant.upsert({
-            where: { id: r.id },
-            update: {
-              name: r.name,
-              city: r.city,
-              cuisine: r.cuisine,
-              description: r.description,
-              lat: r.lat,
-              lng: r.lng,
-              rating: r.rating,
-              openHours: r.open_hours,
-              isOpen: r.is_open,
-              priceBand: r.price_band,
-            },
-            create: {
-              id: r.id,
-              name: r.name,
-              city: r.city,
-              cuisine: r.cuisine,
-              description: r.description,
-              lat: r.lat,
-              lng: r.lng,
-              rating: r.rating,
-              openHours: r.open_hours,
-              isOpen: r.is_open,
-              priceBand: r.price_band,
-            },
-          }),
-        ),
-      );
-    }
+    await prisma.restaurant.createMany({
+      data: restaurants.map((r) => ({
+        id: r.id,
+        name: r.name,
+        city: r.city,
+        cuisine: r.cuisine,
+        description: r.description,
+        lat: r.lat,
+        lng: r.lng,
+        rating: r.rating,
+        openHours: r.open_hours,
+        isOpen: r.is_open,
+        priceBand: r.price_band,
+      })),
+      skipDuplicates: true,
+    });
 
     console.log(`Seeding ${dishes.length} dishes (preserving D0001..D3000)...`);
     for (let i = 0; i < dishes.length; i += DISH_BATCH_SIZE) {
       const chunk = dishes.slice(i, i + DISH_BATCH_SIZE);
-      await prisma.$transaction(
-        chunk.map((d) => {
-          const payload = {
-            restaurantId: d.restaurant_id,
-            name: d.name,
-            vegType: d.veg_type,
-            jainFriendly: d.jain_friendly,
-            spiceLevel: d.spice_level,
-            allergens: normalizeAllergens(d.allergens),
-            price: toDecimalString(d.price),
-            prepMinutes: d.prep_minutes,
-            rating: d.rating,
-          };
-          return prisma.dish.upsert({
-            where: { id: d.id },
-            update: payload,
-            create: {
-              id: d.id,
-              ...payload,
-            },
-          });
-        }),
-      );
+      await prisma.dish.createMany({
+        data: chunk.map((d) => ({
+          id: d.id,
+          restaurantId: d.restaurant_id,
+          name: d.name,
+          vegType: d.veg_type,
+          jainFriendly: d.jain_friendly,
+          spiceLevel: d.spice_level,
+          allergens: normalizeAllergens(d.allergens),
+          price: toDecimalString(d.price),
+          prepMinutes: d.prep_minutes,
+          rating: d.rating,
+        })),
+        skipDuplicates: true,
+      });
     }
 
     const [restaurantCount, dishCount] = await Promise.all([

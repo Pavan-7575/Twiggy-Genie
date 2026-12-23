@@ -83,7 +83,14 @@ function buildConfig() {
     publicMcpUrl: process.env.PUBLIC_MCP_URL || `http://localhost:${port}/mcp`,
 
     databaseUrl: process.env.DATABASE_URL || '',
-    directUrl: process.env.DIRECT_URL || process.env.DATABASE_URL || '',
+    directUrl:
+      process.env.DATABASE_URL_UNPOOLED ||
+      (process.env.DIRECT_URL &&
+      !process.env.DIRECT_URL.includes('ENDPOINT.REGION.aws.neon.tech')
+        ? process.env.DIRECT_URL
+        : '') ||
+      process.env.DATABASE_URL ||
+      '',
 
     clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY || '',
     clerkSecretKey: process.env.CLERK_SECRET_KEY || '',

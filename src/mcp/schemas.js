@@ -22,9 +22,9 @@ export const TOOL_NAMES = Object.freeze([
  */
 export const TOOL_RAW_SHAPES = Object.freeze({
   search_restaurants: {
-    query: z.string().trim().min(1).max(120).optional().describe('Search keyword matching dish name, restaurant name, or cuisine.'),
-    cuisine: z.string().trim().min(1).max(64).optional().describe('Filter by cuisine (e.g. South Indian, Biryani, Chinese).'),
-    city: z.string().trim().min(1).max(64).optional().describe('City to search (defaults to the user profile city).'),
+    query: z.string().trim().max(120).optional().describe('Dish, restaurant, or cuisine noun ONLY (e.g. biryani, dosa, paneer). Do NOT put diet/spice words like veg or spicy here; use min_spice_level/max_spice_level instead. Omit if unused.'),
+    cuisine: z.string().trim().max(64).optional().describe('Filter by cuisine (e.g. South Indian, Biryani, Chinese). Omit if unused.'),
+    city: z.string().trim().max(64).optional().describe('City to search (defaults to the user profile city). Omit if unused.'),
     max_price: z.number().finite().positive().max(100000).optional().describe('Maximum dish price in INR.'),
     min_rating: z.number().finite().min(0).max(5).optional().describe('Minimum restaurant rating (0 to 5).'),
     max_eta: z.number().int().min(1).max(300).optional().describe('Maximum estimated delivery time in minutes.'),
@@ -49,7 +49,7 @@ export const TOOL_RAW_SHAPES = Object.freeze({
   place_order: {
     confirmation_id: z.string().uuid().describe('UUID confirmation_id returned by preview_order.'),
     confirm_high_value: z.boolean().optional().default(false).describe('Must be true ONLY after explicit second user approval when order total exceeds INR 2000.'),
-    idempotency_key: z.string().trim().min(1).max(128).optional().describe('Optional idempotency key to make retries safe.'),
+    idempotency_key: z.string().trim().max(128).optional().describe('Optional idempotency key to make retries safe. Omit if unused.'),
   },
   track_order: {
     order_id: z.string().uuid().describe('UUID order_id of the order to track.'),

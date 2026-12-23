@@ -33,6 +33,65 @@ function toPriceNumber(value) {
   return Number(fromPaise(toPaise(value)));
 }
 
+const QUALIFIER_TOKENS = new Set([
+  'veg',
+  'vegetarian',
+  'jain',
+  'nonveg',
+  'non-veg',
+  'eggetarian',
+  'eggless',
+  'spicy',
+  'hot',
+  'mild',
+  'food',
+  'foods',
+  'dish',
+  'dishes',
+  'meal',
+  'meals',
+  'something',
+  'anything',
+  'options',
+]);
+
+/**
+ * Strip pure dietary/spice adjective tokens from a free-text query when the
+ * LLM puts them in `query` (e.g. "spicy veg", "spicy paneer"). Food nouns
+ * ("biryani", "egg fried rice", "paneer", "prawn curry") are preserved intact.
+ */
+function parseSearchQuery(rawQuery) {
+  const cleaned = String(rawQuery ?? '').trim().toLowerCase();
+  if (!cleaned) {
+    return { term: '', impliedMinSpice: null, impliedMaxSpice: null };
+  }
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  let impliedMinSpice = null;
+  let impliedMaxSpice = null;
+  const foodTokens = [];
+
+  for (const tok of tokens) {
+    if (tok === 'spicy' || tok === 'hot') {
+      impliedMinSpice = 4;
+      continue;
+    }
+    if (tok === 'mild') {
+      impliedMaxSpice = 2;
+      continue;
+    }
+    if (QUALIFIER_TOKENS.has(tok)) {
+      continue;
+    }
+    foodTokens.push(tok);
+  }
+
+  return {
+    term: foodTokens.join(' '),
+    impliedMinSpice,
+    impliedMaxSpice,
+  };
+}
+
 /**
  * Search open restaurants with at least one diet- and allergen-safe dish for
  * the authenticated user. Returns a compact payload to stay lean for Groq TPM.
@@ -76,7 +135,11 @@ export async function searchRestaurants(params, deps = {}) {
   } = params;
 
   const targetCity = (city ?? user?.city ?? '').trim();
-  const normalizedQuery = (query ?? '').trim().toLowerCase();
+  const { term: normalizedQuery, impliedMinSpice, impliedMaxSpice } = parseSearchQuery(query);
+  const effectiveMinSpice =
+    minSpiceLevel !== undefined && minSpiceLevel !== null ? minSpiceLevel : impliedMinSpice;
+  const effectiveMaxSpice =
+    maxSpiceLevel !== undefined && maxSpiceLevel !== null ? maxSpiceLevel : impliedMaxSpice;
   const normalizedCuisine = (cuisine ?? '').trim().toLowerCase();
   const maxPricePaise =
     maxPrice !== undefined && maxPrice !== null ? toPaise(maxPrice) : null;
@@ -148,16 +211,16 @@ export async function searchRestaurants(params, deps = {}) {
         return false;
       }
       if (
-        minSpiceLevel !== undefined &&
-        minSpiceLevel !== null &&
-        Number(dish.spiceLevel) < Number(minSpiceLevel)
+        effectiveMinSpice !== undefined &&
+        effectiveMinSpice !== null &&
+        Number(dish.spiceLevel) < Number(effectiveMinSpice)
       ) {
         return false;
       }
       if (
-        maxSpiceLevel !== undefined &&
-        maxSpiceLevel !== null &&
-        Number(dish.spiceLevel) > Number(maxSpiceLevel)
+        effectiveMaxSpice !== undefined &&
+        effectiveMaxSpice !== null &&
+        Number(dish.spiceLevel) > Number(effectiveMaxSpice)
       ) {
         return false;
       }
@@ -171,7 +234,7 @@ export async function searchRestaurants(params, deps = {}) {
     // Match query against restaurant metadata OR matching safe dish names only.
     let rankedDishes = filteredSafeDishes;
     if (normalizedQuery) {
-      const restaurantText = `${restaurant.name ?? ''} ${restaurant.cuisine ?? ''} ${restaurant.description ?? ''}`.toLowerCase();
+      const restaurantText = `${restaurant.name ?? ''} ${restaurant.cuisine ?? ''}`.toLowerCase();
       const restaurantMatches = restaurantText.includes(normalizedQuery);
       const dishMatches = filteredSafeDishes.filter((dish) =>
         String(dish.name ?? '').toLowerCase().includes(normalizedQuery),

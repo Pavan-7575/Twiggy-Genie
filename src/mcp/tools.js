@@ -151,9 +151,9 @@ export function createToolHandlers(userContext, deps = {}) {
       const result = await services.searchRestaurants(
         {
           user: userContext.user,
-          query: args.query,
-          cuisine: args.cuisine,
-          city: args.city,
+          query: args.query || undefined,
+          cuisine: args.cuisine || undefined,
+          city: args.city || undefined,
           maxPrice: args.max_price,
           minRating: args.min_rating,
           maxEta: args.max_eta,
@@ -242,7 +242,7 @@ export function createToolHandlers(userContext, deps = {}) {
           user: userContext.user,
           confirmationId: args.confirmation_id,
           confirmHighValue: args.confirm_high_value ?? false,
-          idempotencyKey: args.idempotency_key,
+          idempotencyKey: args.idempotency_key || undefined,
         },
         deps,
       );

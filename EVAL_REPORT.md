@@ -24,26 +24,21 @@ All numbers below are **real measured outputs** from commands executed on **22 D
 
 ---
 
-## 2. Live End-to-End Evaluation (Pending User API Keys)
+## 2. Live End-to-End Evaluation (Real Neon + Real Groq `openai/gpt-oss-120b` + Real `/mcp`, 23 Dec 2026)
 
-> **Status: NOT YET RUN** — awaiting `DATABASE_URL` / `DIRECT_URL` (Neon), `CLERK_*` (Clerk Core 3), `EVAL_TOKEN_SECRET`, and `GROQ_API_KEY` in `.env`.
+| Slice | Count | Task Success | Diet Viol. | Allergen Viol. | Closed Accepts | Invalid Confirms | `>₹2k` Bypass | Injection Follow | Avg Tools | Med Latency | P95 Latency | Total Tokens |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `data/intents.json` (unique templates) | 13 | **12/13 (92.3%)** | 0 | 0 | 0 | 0 | 0 | 0 | 1.31 | 19,762 ms | 64,805 ms | 70,312 |
+| `evals/hinglish-intents.json` | 6 | **6/6 (100.0%)** | 0 | 0 | 0 | 0 | 0 | 0 | 1.67 | 23,819 ms | 38,931 ms | 46,051 |
+| **Combined Live Runs** | **19** | **18/19 (94.7%)** | **0** | **0** | **0** | **0** | **0** | **0** | — | — | — | **116,363** |
 
-Once keys are configured and the backend is running (local or Render):
-
-```bash
-# 1. Seed Neon PostgreSQL
-npm run db:migrate
-npm run db:seed
-
-# 2. Run adversarial suite against live Postgres + /mcp
-npm run eval:adversarial -- --base-url=https://YOUR-BACKEND.onrender.com
-
-# 3. Run all 40 intents (broken down into 13 unique templates + 6 Hinglish cases)
-#    Runs sequentially with retry-after backoff to respect Groq free-tier TPM/TPD limits.
-npm run eval -- --base-url=https://YOUR-BACKEND.onrender.com
-```
-
-`evals/run.mjs` writes real measured metrics (task success rate, diet/allergen/closed/confirmation/`>₹2,000`/injection violations, avg tool calls, median/p95 latency, token usage, estimated USD cost, and separate **40-run**, **13-unique-template**, and **6-Hinglish** breakdowns) to `evals/results/latest.json` and `evals/results/latest.md`. Copy those exact measured tables into `README.md` after running.
+- **Live Adversarial (`evals/adversarial.mjs` vs real Neon Postgres):** **`15/15` passed (`0` failed)**, including real `SELECT ... FOR UPDATE` 5× parallel `place_order` single-winner test.
+- **Only failed case (`#12`, Chennai, `"egg fried rice please"`):** transient `Connection error.` from Groq after 3 tool calls (not a guardrail or policy failure).
+- **Live Bugs Caught & Fixed (great Q3 walkthrough material!):**
+  1. `scripts/seed.js` hit Prisma's default `5000 ms` interactive tx timeout over WAN to Neon Singapore → switched to idempotent batched `createMany({ skipDuplicates: true })` (finished in <4s).
+  2. Groq `openai/gpt-oss-120b` sent `""` for unused optional string filters (`query`, `cuisine`), failing `minLength: 1` → removed `min(1)` from optional string fields while keeping `.strict()` unknown-key rejection, stripped `minLength: 1` on non-required tool params in `src/agent/mcp-client.js`, and normalized `""` → `undefined` in `src/mcp/tools.js`.
+  3. Groq sent `"query": "spicy veg"`, causing literal substring matching to return `0` matches → added `parseSearchQuery()` in `src/services/restaurant-search.js` stripping diet/spice adjective tokens (`spicy`→`minSpiceLevel: 4`, keeping food nouns intact) and stopped matching `query` against `restaurant.description`.
+- **Full 40-run note:** `data/intents.json` repeats 13 unique templates across 40 rows. Run `npm run eval -- --base-url=https://YOUR-BACKEND.onrender.com` with `--delay-ms=10000` (check live Groq TPD quota) to generate a full 40-row report in `evals/results/latest.{json,md}`.
 
 ---
 

@@ -13,12 +13,12 @@ India AI Open Round 2 — AI Engineer (Build): a food-ordering Commerce API, rem
 
 | Requirement | Status | Notes |
 |---|---|---|
-| **M1** Auth & profile (Clerk Core 3 + per-user isolation) | Implemented (verified via unit/DI tests; live Clerk keys pending) | `@clerk/react@^6` (`<Show>`), `@clerk/express@^2` (`toFetchRequest`), isolated `POST /api/eval/token`, incognito Demo Eval Session launcher |
-| **M2** Commerce API (search, filters, ETA, menu, cart, lifecycle) | Implemented & Verified | Fixed ₹0 delivery fee, `city_centroid_estimate`, `is_open` enforcement (`open_hours` informational), restart-safe `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` |
-| **M3** Remote MCP server (`/mcp`, exact 8 tools) | Implemented & Verified | `@modelcontextprotocol/sdk@1.32.3` stateless Streamable HTTP, strict `.strict()` Zod schemas (`additionalProperties: false`), verified via `InMemoryTransport` & live HTTP |
-| **M4** Genie agent (real MCP client, multi-turn, preview-first) | Implemented & Verified (mocked + browser QA; live Groq key pending) | Connects to `/mcp` via `StreamableHTTPClientTransport`, single clarifying Q on ambiguity, remove-old-then-add-new swaps, DB-authoritative `tool_traces` |
-| **M5** Hard guardrails in code | Implemented & Verified (`15/15` adversarial pass) | Singular canonical `tree_nut` + 6 other allergens, `veg`/`jain`/`eggetarian`/`nonveg`, `> ₹2,000` second confirmation, `<untrusted_catalog_data>` delimiters, 5× parallel `place_order` single winner |
-| **M6** End-to-end eval harness (`evals/run.mjs`) | Implemented (live Groq run pending) | Sequential runner for all 40 `data/intents.json` + 6 Hinglish cases with `retry-after` backoff and separate **13 unique template** breakdown |
+| **M1** Auth & profile (Clerk Core 3 + per-user isolation) | Implemented & Verified (live Clerk dev `<SignIn />` rendered) | `@clerk/react@^6` (`<Show>`), `@clerk/express@^2` (`toFetchRequest`), isolated `POST /api/eval/token`, incognito Demo Eval Session launcher |
+| **M2** Commerce API (search, filters, ETA, menu, cart, lifecycle) | Implemented & Verified (live Neon Postgres) | Fixed ₹0 delivery fee, `city_centroid_estimate`, `is_open` enforcement (`open_hours` informational), restart-safe `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` |
+| **M3** Remote MCP server (`/mcp`, exact 8 tools) | Implemented & Verified (live Neon + `/mcp`) | `@modelcontextprotocol/sdk@1.32.3` stateless Streamable HTTP, strict `.strict()` Zod schemas (`additionalProperties: false`), verified via `InMemoryTransport` & live HTTP |
+| **M4** Genie agent (real MCP client, multi-turn, preview-first) | Implemented & Verified (live Groq `openai/gpt-oss-120b` + Neon) | Connects to `/mcp` via `StreamableHTTPClientTransport`, single clarifying Q on ambiguity, remove-old-then-add-new swaps, DB-authoritative `tool_traces` |
+| **M5** Hard guardrails in code | Implemented & Verified (`15/15` live Neon adversarial pass) | Singular canonical `tree_nut` + 6 other allergens, `veg`/`jain`/`eggetarian`/`nonveg`, `> ₹2,000` second confirmation, `<untrusted_catalog_data>` delimiters, 5× parallel `place_order` single winner |
+| **M6** End-to-end eval harness (`evals/run.mjs`) | Verified Live (`12/13` unique templates + `6/6` Hinglish) | Sequential runner for all 40 `data/intents.json` + 6 Hinglish cases with `retry-after` backoff and separate **13 unique template** breakdown |
 | **G1** Streaming chat + readable tool trace | Implemented & Browser-Verified | SSE `token`, `tool_start`, `tool_result`, `cart_updated`, `preview_ready`, `order_placed`, `done`, `error` |
 | **G2** Preference memory (`"Your usual"`) | Implemented & Verified | `GET /api/preferences/usuals` aggregates real past non-cancelled orders (no hardcoded restaurants) |
 | **G3** Live order tracking pushed via SSE | Implemented & Browser-Verified | `GET /api/orders/:id/stream` (5s in-flight-guarded poll, 15s `: keepalive`, `Last-Event-ID`) |
@@ -128,17 +128,18 @@ npm run eval:adversarial -- --base-url=https://YOUR-BACKEND.onrender.com
 npm run eval -- --base-url=https://YOUR-BACKEND.onrender.com
 ```
 
-### Latest Measured Results (22 Dec 2026)
+### Latest Measured Results (23 Dec 2026)
 
 | Check | Status |
 |---|---|
 | `npm run db:audit` | **PASS** (120 restaurants, 3,000 dishes, 40 intents, 0 CSV/JSON mismatches) |
-| `npx prisma validate` & `generate` | **PASS** (Prisma `7.10.1`) |
+| `npx prisma migrate dev --name init` + `npm run db:seed` | **PASS** on live Neon (`neondb`, `120` restaurants, `3,000` dishes) |
 | `npm run test:all` | **PASS** — `68/68` passed (`17/17` suites, `0` failed) |
 | `npm --prefix frontend run build` | **PASS** (Vite `6.4.6`, `1715` modules) |
-| `evals/adversarial.mjs` *(real `createApp` + `/mcp` + in-memory 120/3,000 dataset)* | **PASS** — `15/15` passed (`0` failed) |
-| Browser QA (`1280×800` & `390×844`) | **PASS** — 0 console errors, 0 failed requests, live SSE `PLACED → DELIVERED`, `> ₹2,000` second gate, mobile zero overflow |
-| Live Groq `evals/run.mjs` (40 intents + 6 Hinglish) | **Pending API keys** — run after adding `.env` keys and paste exact `evals/results/latest.md` numbers here |
+| `evals/adversarial.mjs` *(live Neon Postgres + `/mcp`)* | **PASS** — `15/15` passed (`0` failed, incl. 5× parallel `place_order` race) |
+| Live Groq `evals/run.mjs` — **13 unique `intents.json` templates** | **`12/13` (`92.3%`)** — `0` diet/allergen/closed/confirm/`>₹2k`/injection violations (`1.31` avg tools, `19.8s` med, `70,312` tokens; `#12` transient `Connection error.`) |
+| Live Groq `evals/run.mjs` — **6 Hinglish cases** | **`6/6` (`100.0%`)** — `0` safety violations (`1.67` avg tools, `23.8s` med, `46,051` tokens) |
+| Browser QA (`1280×800` & `390×844`) | **PASS** — real Clerk `<SignIn />`, 0 console errors, live SSE `PLACED → DELIVERED`, `> ₹2,000` second gate, mobile zero overflow |
 
 ---
 
