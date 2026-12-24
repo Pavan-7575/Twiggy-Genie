@@ -7,7 +7,6 @@ import {
   Loader2,
   Mic,
   ShieldCheck,
-  Sparkles,
   Timer,
   Wrench,
 } from 'lucide-react';
@@ -65,28 +64,29 @@ export function AuthGate({ onAuthenticated }) {
     }
   };
 
+  const appOrigin = typeof window !== 'undefined' ? window.location.origin : '/';
+
   return (
     <div className="auth-page">
       <section className="auth-hero" aria-label="About Twiggy Genie">
         <div className="header-brand">
           <div className="brand-mark" aria-hidden="true">
-            <Flame size={20} strokeWidth={2.3} />
+            <Flame size={18} strokeWidth={1.75} />
           </div>
           <div className="brand-text">
-            <span className="brand-name" style={{ fontSize: 18 }}>
+            <span className="brand-name" style={{ fontSize: 17 }}>
               Twiggy Genie
             </span>
-            <span className="brand-sub">Conversational Ordering over MCP</span>
+            <span className="brand-sub">Food ordering over MCP</span>
           </div>
         </div>
 
         <div className="auth-hero-copy">
           <span className="auth-eyebrow">
-            <Sparkles size={13} aria-hidden="true" />
-            Server-enforced guardrails · Zero guesswork
+            Server-enforced guardrails across 6 cities
           </span>
           <h1>
-            Order Indian food with <span>verified MCP</span> safety.
+            Order Indian food with <span>verified MCP</span> safety
           </h1>
           <p>
             Search 6 cities in English, Hinglish, or Hindi. Every dish check, cart mutation,
@@ -97,7 +97,7 @@ export function AuthGate({ onAuthenticated }) {
           <div className="auth-features">
             <div className="auth-feature-card">
               <strong>
-                <ShieldCheck size={15} color="var(--veg-green)" aria-hidden="true" />
+                <ShieldCheck size={15} strokeWidth={1.5} aria-hidden="true" />
                 Strict diet & allergen gates
               </strong>
               <span>
@@ -107,7 +107,7 @@ export function AuthGate({ onAuthenticated }) {
             </div>
             <div className="auth-feature-card">
               <strong>
-                <Wrench size={15} color="var(--accent-saffron)" aria-hidden="true" />
+                <Wrench size={15} strokeWidth={1.5} aria-hidden="true" />
                 Live 8-tool MCP trace
               </strong>
               <span>
@@ -117,7 +117,7 @@ export function AuthGate({ onAuthenticated }) {
             </div>
             <div className="auth-feature-card">
               <strong>
-                <Timer size={15} color="var(--warn-amber)" aria-hidden="true" />
+                <Timer size={15} strokeWidth={1.5} aria-hidden="true" />
                 Double-gated checkout
               </strong>
               <span>
@@ -127,7 +127,7 @@ export function AuthGate({ onAuthenticated }) {
             </div>
             <div className="auth-feature-card">
               <strong>
-                <Mic size={15} color="var(--ink-primary)" aria-hidden="true" />
+                <Mic size={15} strokeWidth={1.5} aria-hidden="true" />
                 Voice-assisted composer
               </strong>
               <span>
@@ -141,19 +141,17 @@ export function AuthGate({ onAuthenticated }) {
         <div>
           <div
             style={{
-              fontSize: 11,
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.06em',
+              fontSize: 12,
+              fontWeight: 500,
               color: 'var(--ink-muted)',
               marginBottom: 8,
             }}
           >
-            Authenticated MCP Surface (8 tools)
+            Authenticated MCP surface (8 tools)
           </div>
           <div className="auth-tools-strip">
             {MCP_TOOLS.map((tool) => (
-              <span key={tool.name} className="pill pill-mono">
+              <span key={tool.name} className="tag-mono">
                 {tool.name}
               </span>
             ))}
@@ -219,7 +217,11 @@ export function AuthGate({ onAuthenticated }) {
             <div className="auth-card">
               <Show when="signed-out">
                 <div className="auth-clerk-wrap">
-                  <SignIn />
+                  <SignIn
+                    routing="hash"
+                    fallbackRedirectUrl={appOrigin}
+                    signUpFallbackRedirectUrl={appOrigin}
+                  />
                 </div>
               </Show>
               <div className="disclaimer-note">
@@ -367,10 +369,7 @@ export function AuthGate({ onAuthenticated }) {
                         Creating isolated session…
                       </>
                     ) : (
-                      <>
-                        <Sparkles size={15} aria-hidden="true" />
-                        Launch Isolated Demo Session
-                      </>
+                      'Start demo session'
                     )}
                   </button>
                 </form>

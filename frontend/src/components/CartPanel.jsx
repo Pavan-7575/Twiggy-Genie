@@ -8,7 +8,6 @@ import {
   Minus,
   Plus,
   ShoppingBag,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -530,10 +529,7 @@ export function CartPanel({
                         Generating preview…
                       </>
                     ) : (
-                      <>
-                        <Sparkles size={15} aria-hidden="true" />
-                        Preview Order
-                      </>
+                      'Preview order'
                     )}
                   </button>
                 )}

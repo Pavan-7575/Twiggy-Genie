@@ -28,7 +28,7 @@ export function Header({ profile, serverStatus, onOpenProfile, onResetSession })
     <header className="app-header">
       <div className="header-brand">
         <div className="brand-mark" aria-hidden="true">
-          <Flame size={20} strokeWidth={2.3} />
+          <Flame size={18} strokeWidth={1.75} />
         </div>
         <div className="brand-text">
           <span className="brand-name">Twiggy Genie</span>
@@ -54,7 +54,7 @@ export function Header({ profile, serverStatus, onOpenProfile, onResetSession })
             onClick={onOpenProfile}
             title="Edit city, diet, allergens, and budget"
           >
-            <MapPin size={13} aria-hidden="true" />
+            <MapPin size={14} strokeWidth={1.5} aria-hidden="true" />
             <span>{profile.city}</span>
           </button>
 
@@ -80,7 +80,7 @@ export function Header({ profile, serverStatus, onOpenProfile, onResetSession })
               }}
               title="Edit allergen exclusions"
             >
-              <ShieldCheck size={13} aria-hidden="true" />
+              <ShieldCheck size={14} strokeWidth={1.5} aria-hidden="true" />
               <span>
                 No {profile.allergens.slice(0, 2).map(formatAllergen).join(', ')}
                 {profile.allergens.length > 2 ? ` +${profile.allergens.length - 2}` : ''}
@@ -93,7 +93,7 @@ export function Header({ profile, serverStatus, onOpenProfile, onResetSession })
               onClick={onOpenProfile}
               title="Add allergen exclusions"
             >
-              <ShieldCheck size={13} aria-hidden="true" />
+              <ShieldCheck size={14} strokeWidth={1.5} aria-hidden="true" />
               <span>No allergen filter</span>
             </button>
           )}
@@ -105,7 +105,7 @@ export function Header({ profile, serverStatus, onOpenProfile, onResetSession })
               onClick={onOpenProfile}
               title="Edit default budget"
             >
-              <Wallet size={13} aria-hidden="true" />
+              <Wallet size={14} strokeWidth={1.5} aria-hidden="true" />
               <span>{formatInr(profile.defaultBudget)}</span>
             </button>
           ) : null}
@@ -119,7 +119,7 @@ export function Header({ profile, serverStatus, onOpenProfile, onResetSession })
           onClick={onOpenProfile}
           aria-label="Open profile and safety preferences"
         >
-          <SlidersHorizontal size={14} aria-hidden="true" />
+          <SlidersHorizontal size={14} strokeWidth={1.5} aria-hidden="true" />
           <span className="desktop-only-label">Profile</span>
         </button>
 
@@ -135,7 +135,7 @@ export function Header({ profile, serverStatus, onOpenProfile, onResetSession })
               onClick={handleExitDemo}
               aria-label="Sign out of demo session"
             >
-              <LogOut size={14} aria-hidden="true" />
+              <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
               <span className="desktop-only-label">Exit</span>
             </button>
           </>

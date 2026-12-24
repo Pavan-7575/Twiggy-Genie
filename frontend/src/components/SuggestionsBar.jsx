@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, RotateCcw, Sparkles } from 'lucide-react';
+import { Clock, RotateCcw } from 'lucide-react';
 import { formatInr } from '../lib/format.js';
 
 export function SuggestionsBar({ suggestionsData, usuals, onSelectPrompt }) {
@@ -20,8 +20,8 @@ export function SuggestionsBar({ suggestionsData, usuals, onSelectPrompt }) {
       {usualList.length > 0 && (
         <>
           <span className="suggestions-label" style={{ color: 'var(--veg-green)' }}>
-            <RotateCcw size={12} aria-hidden="true" />
-            Your Usual
+            <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
+            Your usual
           </span>
           <div className="suggestions-chips">
             {usualList.slice(0, 4).map((item, idx) => {
@@ -59,11 +59,11 @@ export function SuggestionsBar({ suggestionsData, usuals, onSelectPrompt }) {
       {suggestions.length > 0 && (
         <>
           <span className="suggestions-label">
-            <Clock size={12} aria-hidden="true" />
+            <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
             {timeLabel}
             {typeof istHour === 'number' && (
-              <span className="mono" style={{ fontWeight: 500, fontSize: 10.5 }}>
-                ({String(istHour).padStart(2, '0')}:00 IST)
+              <span className="mono tabular" style={{ fontWeight: 400, fontSize: 11 }}>
+                {String(istHour).padStart(2, '0')}:00 IST
               </span>
             )}
           </span>
@@ -90,7 +90,6 @@ export function SuggestionsBar({ suggestionsData, usuals, onSelectPrompt }) {
                   onClick={() => onSelectPrompt?.(prompt)}
                   title={restaurantName ? `${label} · ${restaurantName}` : label}
                 >
-                  <Sparkles size={11} color="var(--accent-saffron)" aria-hidden="true" />
                   <span>{label}</span>
                   {price !== null && price !== undefined && (
                     <span className="mono tabular" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>

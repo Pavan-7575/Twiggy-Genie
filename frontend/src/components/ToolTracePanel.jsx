@@ -120,9 +120,9 @@ export function ToolTracePanel({
     >
       <div className="panel-header">
         <div className="panel-title-wrap">
-          <Wrench size={15} color="var(--accent-saffron)" aria-hidden="true" />
-          <h2 className="panel-title">MCP Tool Trace</h2>
-          <span className="pill pill-mono">{traces.length}</span>
+          <Wrench size={15} strokeWidth={1.5} color="var(--ink-secondary)" aria-hidden="true" />
+          <h2 className="panel-title">MCP tool trace</h2>
+          <span className="trace-count mono tabular">{traces.length}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           {traces.length > 0 && (
@@ -149,31 +149,20 @@ export function ToolTracePanel({
       </div>
 
       <div className="panel-body">
-        <div className="trace-intro">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--ink-primary)' }}>
-            <ShieldAlert size={13} color="var(--warn-amber)" aria-hidden="true" />
-            8 Authenticated MCP Tools
-          </div>
-          <div className="trace-tools-grid">
-            {MCP_TOOLS.map((tool) => (
-              <span
-                key={tool.name}
-                className="pill pill-mono"
-                style={{ fontSize: 10, padding: '2px 6px' }}
-              >
-                {tool.name}
-              </span>
-            ))}
-          </div>
-        </div>
-
         {traces.length === 0 ? (
           <div className="empty-state">
-            <Wrench size={26} strokeWidth={1.6} aria-hidden="true" />
+            <Wrench size={20} strokeWidth={1.5} aria-hidden="true" />
             <strong>No tool calls yet</strong>
             <span>
-              Send a message to watch live MCP calls, guardrails, and untrusted-data shielding.
+              Send a message to inspect live MCP arguments, guardrails, and shielded catalog text.
             </span>
+            <div className="trace-tools-grid" style={{ marginTop: 12, justifyContent: 'center' }}>
+              {MCP_TOOLS.map((tool) => (
+                <span key={tool.name} className="tag-mono">
+                  {tool.name}
+                </span>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="trace-list" aria-live="polite">
@@ -229,12 +218,11 @@ export function ToolTracePanel({
                     {hasUntrusted && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                         <span
-                          className="pill pill-amber"
-                          style={{ fontSize: 10, padding: '1px 6px' }}
+                          className="tag-shield"
                           title="External catalog text wrapped as untrusted data to block prompt injection"
                         >
-                          <ShieldAlert size={10} aria-hidden="true" />
-                          Untrusted data shielded
+                          <ShieldAlert size={11} strokeWidth={1.5} aria-hidden="true" />
+                          Shielded
                         </span>
                       </div>
                     )}

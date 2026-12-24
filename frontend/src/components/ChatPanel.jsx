@@ -123,11 +123,9 @@ export function ChatPanel({
     >
       <div className="panel-header">
         <div className="panel-title-wrap">
-          <Bot size={16} color="var(--accent-saffron)" aria-hidden="true" />
-          <h1 className="panel-title">Twiggy Genie Chat</h1>
-          <span className="pill" style={{ fontSize: 10.5, padding: '2px 7px' }}>
-            EN · Hinglish · हिं
-          </span>
+          <Bot size={16} strokeWidth={1.5} color="var(--ink-secondary)" aria-hidden="true" />
+          <h1 className="panel-title">Twiggy Genie</h1>
+          <span className="tag-quiet">EN · Hinglish · हिं</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
