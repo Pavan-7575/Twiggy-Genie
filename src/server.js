@@ -51,6 +51,23 @@ function start() {
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (reason) => {
+    logger.error(
+      {
+        errName: reason?.name || 'UnhandledRejection',
+        errMessage: reason instanceof Error ? reason.message : String(reason),
+        stack: reason instanceof Error ? reason.stack : undefined,
+      },
+      'Unhandled promise rejection'
+    );
+  });
+  process.on('uncaughtException', (err) => {
+    logger.fatal(
+      { errName: err?.name, errMessage: err?.message, stack: err?.stack },
+      'Uncaught exception — shutting down'
+    );
+    shutdown('uncaughtException');
+  });
 }
 
 start();
