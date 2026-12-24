@@ -3,6 +3,10 @@ import { describe, it } from 'node:test';
 import { SignJWT } from 'jose';
 import { resolveAuthenticatedUser } from '../../src/services/auth.js';
 import {
+  createTwiggyMcpClient,
+  getJwtSecondsRemaining,
+} from '../../src/agent/mcp-client.js';
+import {
   findOrCreateClerkUser,
   toFetchRequest,
   verifyClerkRequest,
@@ -336,5 +340,108 @@ describe('clerk-profile & auth dispatcher: zero fallback between eval and clerk'
     assert.equal(created.isEvalUser, false);
     assert.equal(created.email, 'user@example.com');
     assert.deepEqual(created.cart, { create: {} });
+  });
+
+  it('proactively refreshes expiring Clerk JWTs and retries once on expired 401 in MCP client', async () => {
+    const expiringToken = await new SignJWT({ sub: 'clerk_abc' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setExpirationTime('10s')
+      .sign(SECRET_KEY);
+    const freshToken = await new SignJWT({ sub: 'clerk_abc' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setJti('fresh-1')
+      .setExpirationTime('5m')
+      .sign(SECRET_KEY);
+    const secondFreshToken = await new SignJWT({ sub: 'clerk_abc' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setJti('fresh-2')
+      .setExpirationTime('5m')
+      .sign(SECRET_KEY);
+
+    const remaining = getJwtSecondsRemaining(expiringToken);
+    assert.ok(remaining !== null && remaining <= 12);
+
+    let refreshCount = 0;
+    const seenAuthHeaders = [];
+    let toolCallAttempt = 0;
+
+    const fakeFetch = async (_url, init) => {
+      const headers = new Headers(init?.headers ?? {});
+      seenAuthHeaders.push(headers.get('authorization'));
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      let parsedBody = {};
+      try {
+        parsedBody = bodyStr ? JSON.parse(bodyStr) : {};
+      } catch {
+        parsedBody = {};
+      }
+
+      if (parsedBody.method === 'initialize') {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: parsedBody.id,
+            result: {
+              protocolVersion: '2024-11-05',
+              capabilities: { tools: {} },
+              serverInfo: { name: 'test', version: '1.0.0' },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+
+      if (parsedBody.method === 'notifications/initialized') {
+        return new Response(null, { status: 202 });
+      }
+
+      if (parsedBody.method === 'tools/call') {
+        toolCallAttempt += 1;
+        if (toolCallAttempt === 1) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'CLERK_UNAUTHORIZED',
+                message:
+                  'Clerk session token is invalid or unauthorized (session-token-expired-refresh-non-eligible-non-get).',
+              },
+            }),
+            { status: 401, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: parsedBody.id,
+            result: { content: [{ type: 'text', text: '{"restaurants":[]}' }] },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: parsedBody.id ?? 0, result: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const client = await createTwiggyMcpClient({
+      bearerToken: expiringToken,
+      mcpUrl: 'http://localhost:3000/mcp',
+      fetchImpl: fakeFetch,
+      refreshBearerToken: async () => {
+        refreshCount += 1;
+        return refreshCount === 1 ? freshToken : secondFreshToken;
+      },
+    });
+
+    const toolRes = await client.callTool('search_restaurants', { city: 'Bengaluru' });
+    await client.close();
+
+    assert.equal(toolRes.isError, false, `Unexpected tool error: ${toolRes.text}`);
+    assert.deepEqual(toolRes.data, { restaurants: [] });
+    assert.equal(refreshCount, 2);
+    assert.equal(seenAuthHeaders[0], `Bearer ${freshToken}`);
+    assert.equal(seenAuthHeaders[seenAuthHeaders.length - 1], `Bearer ${secondFreshToken}`);
   });
 });

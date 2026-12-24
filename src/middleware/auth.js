@@ -26,6 +26,7 @@ export function createRequireAuth(deps = {}) {
         authType: resolved.authType,
         user: resolved.user,
         rawToken: resolved.rawToken,
+        ...(resolved.clerkSessionId ? { clerkSessionId: resolved.clerkSessionId } : {}),
       };
       return next();
     } catch (error) {

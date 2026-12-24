@@ -37,10 +37,10 @@ function BaseSessionProvider({ clerkEnabled, clerkState, children }) {
   const authMode = isSignedInViaEval ? 'eval' : isSignedInViaClerk ? 'clerk' : 'none';
   const isLoaded = isSignedInViaEval ? true : clerkEnabled ? Boolean(clerkState?.isLoaded) : true;
 
-  const getToken = useCallback(async () => {
+  const getToken = useCallback(async (options) => {
     if (evalToken) return evalToken;
     if (clerkEnabled && typeof clerkState?.getToken === 'function' && clerkState.isSignedIn) {
-      return clerkState.getToken();
+      return options ? clerkState.getToken(options) : clerkState.getToken();
     }
     return null;
   }, [evalToken, clerkEnabled, clerkState]);

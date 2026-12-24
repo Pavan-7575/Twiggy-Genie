@@ -167,7 +167,14 @@ export async function verifyClerkRequest(req, deps = {}) {
     }
   }
 
-  return { clerkUserId, email };
+  const sessionId =
+    typeof auth?.sessionId === 'string' && auth.sessionId.trim() ? auth.sessionId.trim() : null;
+
+  return {
+    clerkUserId,
+    email,
+    ...(sessionId ? { sessionId } : {}),
+  };
 }
 
 /**

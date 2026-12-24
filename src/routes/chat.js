@@ -1,3 +1,4 @@
+import { clerkClient as defaultClerkClient } from '@clerk/express';
 import express from 'express';
 import { z } from 'zod';
 import { runChatTurn } from '../agent/chat-service.js';
@@ -166,11 +167,23 @@ export function createChatRouter(deps = {}) {
         }
       };
 
+      const clerkClient = deps.clerkClient ?? defaultClerkClient;
+      const refreshBearerToken =
+        req.auth.authType === 'clerk' &&
+        req.auth.clerkSessionId &&
+        typeof clerkClient?.sessions?.getToken === 'function'
+          ? async () => {
+              const result = await clerkClient.sessions.getToken(req.auth.clerkSessionId);
+              return typeof result?.jwt === 'string' ? result.jwt : null;
+            }
+          : undefined;
+
       try {
         await (deps.runChatTurn ?? runChatTurn)(
           {
             user: req.auth.user,
             bearerToken: req.auth.rawToken,
+            refreshBearerToken,
             message,
             history: effectiveHistory,
             voiceInitiated,

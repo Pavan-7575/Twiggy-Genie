@@ -176,5 +176,6 @@ export async function resolveAuthenticatedUser(req, deps = {}) {
     authType: 'clerk',
     user,
     rawToken,
+    ...(identity.sessionId ? { clerkSessionId: identity.sessionId } : {}),
   };
 }

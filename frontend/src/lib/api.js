@@ -28,10 +28,10 @@ function buildUrl(path, query) {
   return url.toString();
 }
 
-async function resolveHeaders(getToken, extra = {}) {
+async function resolveHeaders(getToken, extra = {}, tokenOptions) {
   const headers = { ...extra };
   if (typeof getToken === 'function') {
-    const token = await getToken();
+    const token = await getToken(tokenOptions);
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
@@ -279,10 +279,14 @@ export async function streamChat(
   { message, history, voiceInitiated = false },
   { onEvent, signal } = {},
 ) {
-  const headers = await resolveHeaders(getToken, {
-    'Content-Type': 'application/json',
-    Accept: 'text/event-stream',
-  });
+  const headers = await resolveHeaders(
+    getToken,
+    {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    },
+    { skipCache: true },
+  );
 
   const payload = { message, voiceInitiated };
   if (Array.isArray(history) && history.length > 0) {

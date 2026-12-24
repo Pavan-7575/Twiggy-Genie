@@ -6,6 +6,29 @@
 
 import { config } from '../config/env.js';
 
+const TOKEN_REFRESH_THRESHOLD_SECONDS = 20;
+
+/**
+ * Decode a JWT's `exp` claim strictly to schedule proactive token refresh.
+ * NEVER trust the decoded value for authentication or authorization.
+ * @param {string} token
+ * @returns {number | null}
+ */
+export function getJwtSecondsRemaining(token) {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (typeof payload?.exp !== 'number' || !Number.isFinite(payload.exp)) {
+      return null;
+    }
+    return payload.exp - Math.floor(Date.now() / 1000);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Redact bearer tokens and sensitive credentials from error messages/text.
  * @param {string} text
@@ -93,18 +116,22 @@ export function parseMcpToolResult(raw) {
  *
  * @param {{
  *   bearerToken: string,
+ *   refreshBearerToken?: () => Promise<string | null>,
  *   mcpUrl?: string,
  *   clientName?: string,
  *   clientVersion?: string,
- *   clientFactory?: (opts: { mcpUrl: string, bearerToken: string }) => Promise<{ listTools: Function, callTool: Function, close?: Function }>,
+ *   fetchImpl?: typeof fetch,
+ *   clientFactory?: (opts: { mcpUrl: string, bearerToken: string, refreshBearerToken?: () => Promise<string | null> }) => Promise<{ listTools: Function, callTool: Function, close?: Function }>,
  * }} options
  */
 export async function createTwiggyMcpClient(options) {
   const {
     bearerToken,
+    refreshBearerToken,
     mcpUrl = config.publicMcpUrl,
     clientName = 'twiggy-genie-agent',
     clientVersion = '1.0.0',
+    fetchImpl = globalThis.fetch,
     clientFactory,
   } = options ?? {};
 
@@ -112,12 +139,68 @@ export async function createTwiggyMcpClient(options) {
     throw new Error('Missing bearer token for MCP connection');
   }
 
+  let currentToken = bearerToken;
+  let inFlightRefresh = null;
+
+  async function resolveActiveToken({ force = false } = {}) {
+    if (typeof refreshBearerToken !== 'function') {
+      return currentToken;
+    }
+    const remaining = getJwtSecondsRemaining(currentToken);
+    const shouldRefresh =
+      force || (remaining !== null && remaining <= TOKEN_REFRESH_THRESHOLD_SECONDS);
+    if (!shouldRefresh) {
+      return currentToken;
+    }
+    if (!inFlightRefresh) {
+      inFlightRefresh = Promise.resolve()
+        .then(() => refreshBearerToken())
+        .then((nextToken) => {
+          if (typeof nextToken === 'string' && nextToken.trim()) {
+            currentToken = nextToken.trim();
+          }
+          return currentToken;
+        })
+        .catch(() => currentToken)
+        .finally(() => {
+          inFlightRefresh = null;
+        });
+    }
+    return inFlightRefresh;
+  }
+
+  async function mcpAuthFetch(url, init = {}) {
+    const token = await resolveActiveToken();
+    const headers = new Headers(init?.headers ?? {});
+    headers.set('Authorization', `Bearer ${token}`);
+    const response = await fetchImpl(url, { ...init, headers });
+
+    if (response.status === 401 && typeof refreshBearerToken === 'function') {
+      let bodyText = '';
+      try {
+        bodyText = await response.clone().text();
+      } catch {
+        bodyText = '';
+      }
+      if (/session-token-expired|CLERK_UNAUTHORIZED/i.test(bodyText)) {
+        const refreshed = await resolveActiveToken({ force: true });
+        if (refreshed && refreshed !== token) {
+          const retryHeaders = new Headers(init?.headers ?? {});
+          retryHeaders.set('Authorization', `Bearer ${refreshed}`);
+          return fetchImpl(url, { ...init, headers: retryHeaders });
+        }
+      }
+    }
+
+    return response;
+  }
+
   let sdkClient;
   let transport = null;
 
   try {
     if (typeof clientFactory === 'function') {
-      sdkClient = await clientFactory({ mcpUrl, bearerToken });
+      sdkClient = await clientFactory({ mcpUrl, bearerToken, refreshBearerToken });
     } else {
       const [{ Client }, { StreamableHTTPClientTransport }] = await Promise.all([
         import('@modelcontextprotocol/sdk/client/index.js'),
@@ -125,9 +208,10 @@ export async function createTwiggyMcpClient(options) {
       ]);
 
       transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
+        fetch: mcpAuthFetch,
         requestInit: {
           headers: {
-            Authorization: `Bearer ${bearerToken}`,
+            Authorization: `Bearer ${currentToken}`,
           },
         },
       });
@@ -140,7 +224,7 @@ export async function createTwiggyMcpClient(options) {
       await sdkClient.connect(transport);
     }
   } catch (err) {
-    const safeMsg = redactBearerToken(err?.message ?? 'MCP connection failed', bearerToken);
+    const safeMsg = redactBearerToken(err?.message ?? 'MCP connection failed', currentToken);
     const wrapped = new Error(`Failed to connect to MCP server: ${safeMsg}`);
     wrapped.status = err?.status ?? 502;
     throw wrapped;
@@ -158,7 +242,7 @@ export async function createTwiggyMcpClient(options) {
         openAiTools: mcpTools.map(mcpToolToOpenAiTool),
       };
     } catch (err) {
-      const safeMsg = redactBearerToken(err?.message ?? 'MCP listTools failed', bearerToken);
+      const safeMsg = redactBearerToken(err?.message ?? 'MCP listTools failed', currentToken);
       const wrapped = new Error(`MCP listTools failed: ${safeMsg}`);
       wrapped.status = err?.status ?? 502;
       throw wrapped;
@@ -178,7 +262,7 @@ export async function createTwiggyMcpClient(options) {
       });
       return parseMcpToolResult(raw);
     } catch (err) {
-      const safeMsg = redactBearerToken(err?.message ?? 'MCP callTool failed', bearerToken);
+      const safeMsg = redactBearerToken(err?.message ?? 'MCP callTool failed', currentToken);
       return {
         isError: true,
         raw: null,
