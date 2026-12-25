@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { Show, UserButton, useAuth } from '@clerk/react';
 import { EVAL_TOKEN_STORAGE_KEY } from './constants.js';
 import { createEvalToken } from './api.js';
@@ -31,6 +31,9 @@ function BaseSessionProvider({ clerkEnabled, clerkState, children }) {
   const [evalBusy, setEvalBusy] = useState(false);
   const [evalError, setEvalError] = useState(null);
 
+  const clerkGetTokenRef = useRef(null);
+  clerkGetTokenRef.current = clerkState?.getToken ?? null;
+
   const isSignedInViaClerk = Boolean(clerkEnabled && clerkState?.isSignedIn);
   const isSignedInViaEval = Boolean(evalToken);
   const isAuthenticated = isSignedInViaEval || isSignedInViaClerk;
@@ -39,11 +42,12 @@ function BaseSessionProvider({ clerkEnabled, clerkState, children }) {
 
   const getToken = useCallback(async (options) => {
     if (evalToken) return evalToken;
-    if (clerkEnabled && typeof clerkState?.getToken === 'function' && clerkState.isSignedIn) {
-      return options ? clerkState.getToken(options) : clerkState.getToken();
+    const fn = clerkGetTokenRef.current;
+    if (clerkEnabled && typeof fn === 'function' && isSignedInViaClerk) {
+      return options ? fn(options) : fn();
     }
     return null;
-  }, [evalToken, clerkEnabled, clerkState]);
+  }, [evalToken, clerkEnabled, isSignedInViaClerk]);
 
   const startEvalSession = useCallback(async ({ city, diet, allergens = [], budget }) => {
     setEvalBusy(true);

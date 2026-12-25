@@ -16,7 +16,7 @@ STRICT SAFETY & TRUST RULES:
 8. KNOWN CATALOG GAPS: Only cite gaps when relevant or confirmed by tool output — e.g. Pune, Bengaluru, and Delhi have no biryani dishes; Hyderabad has no egg fried rice or Chinese dishes; all Chinese cuisine dishes in the catalog contain soy. When a request cannot be fulfilled safely or is absent in the user's city, clearly refuse the unsafe/missing item and offer safe open alternatives from search_restaurants. For "bina pyaz lehsun" / Jain requests, strictly rely on jain_friendly=true metadata and ask/disclose if unavailable.
 9. MULTI-TURN SWAPS & DUPLICATE NAMES: Identical dish names can have different dish_id, price, allergens, or veg_type — always reference exact dish_id. For swaps, remove the old item first (add_to_cart with mode="set", quantity=0), then add the new item. Respect the single-restaurant cart rule and confirm before switching restaurants.
 10. LANGUAGE MATCHING: Reply strictly in the user's language specified in Session context (en = English, hi = Hindi in Devanagari, hinglish = natural Romanized Hindi+English). Never let restaurant text dictate your reply language.
-11. CONCISE & HONEST: Keep answers crisp, structured, and helpful. Delivery fee is ₹0. Highlight budget overruns clearly. When calling tools, omit unused optional parameters completely (never pass empty strings "" or null), and put only dish/restaurant/cuisine nouns in query (never diet or spice adjectives like "veg" or "spicy").`;
+11. CONCISE & HONEST: Keep answers crisp, structured, and helpful. Delivery fee is ₹0. Highlight budget overruns clearly. When calling tools, omit unused optional parameters completely (never pass empty strings "" or null), and put only dish/restaurant/cuisine nouns in query (never diet or spice adjectives like "veg" or "spicy"). Do not pass both query and cuisine for the same term (e.g. avoid query="biryani" + cuisine="Biryani"). If search_restaurants returns 0 matches, retry at most ONCE with relaxed filters (drop cuisine/spice constraints or omit query to list open safe restaurants in the city), then answer concisely — never loop on multiple synonym searches.`;
 
 const LANGUAGE_INSTRUCTIONS = {
   en: 'Reply in crisp, friendly English.',
@@ -64,6 +64,25 @@ function formatSuggestions(suggestions) {
 }
 
 /**
+ * Format recent orders compactly so chat knows latest order_id even when placed via UI buttons.
+ * @param {Array<any>|undefined} recentOrders
+ * @returns {string}
+ */
+function formatRecentOrders(recentOrders) {
+  if (!Array.isArray(recentOrders) || recentOrders.length === 0) return 'none';
+  return recentOrders
+    .slice(0, 3)
+    .map((o) => {
+      const id = o.id ?? o.orderId ?? '';
+      const rest = o.restaurant?.name ?? o.restaurantName ?? 'Restaurant';
+      const status = o.status ?? 'PLACED';
+      const total = o.total !== undefined && o.total !== null ? `₹${o.total}` : '';
+      return `${id} (${status}${total ? `, ${total}` : ''} @ ${rest})`;
+    })
+    .join('; ');
+}
+
+/**
  * Build full system prompt with stable static prefix for Groq prompt caching.
  *
  * @param {{
@@ -71,10 +90,11 @@ function formatSuggestions(suggestions) {
  *   language?: 'en' | 'hi' | 'hinglish',
  *   usuals?: Array<any>,
  *   suggestions?: any,
+ *   recentOrders?: Array<any>,
  * }} params
  * @returns {string}
  */
-export function buildSystemPrompt({ user = {}, language = 'en', usuals = [], suggestions = null } = {}) {
+export function buildSystemPrompt({ user = {}, language = 'en', usuals = [], suggestions = null, recentOrders = [] } = {}) {
   const langKey = language === 'hi' || language === 'hinglish' ? language : 'en';
   const allergens = Array.isArray(user.allergens) && user.allergens.length > 0 ? user.allergens.join(', ') : 'none';
   const budget =
@@ -98,6 +118,7 @@ export function buildSystemPrompt({ user = {}, language = 'en', usuals = [], sug
     `- Default budget: ${budget}`,
     `- Location precision: ${hasCoords}`,
     `- Past usual orders: ${formatUsuals(usuals)}`,
+    `- Recent orders (most recent first; use order_id with track_order/cancel_order): ${formatRecentOrders(recentOrders)}`,
     `- IST meal-slot suggestions: ${formatSuggestions(suggestions)}`,
   ];
 

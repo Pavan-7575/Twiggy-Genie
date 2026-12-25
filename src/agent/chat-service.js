@@ -68,6 +68,46 @@ async function loadUsualsSoftly(user, deps, log) {
 }
 
 /**
+ * Softly load the user's most recent orders so track_order/cancel_order work
+ * even when an order was placed via the UI button rather than in chat.
+ * @param {any} user
+ * @param {any} deps
+ * @param {any} log
+ */
+async function loadRecentOrdersSoftly(user, deps, log) {
+  try {
+    if (typeof deps?.getRecentOrders === 'function') {
+      const res = await deps.getRecentOrders({ user }, deps);
+      return Array.isArray(res) ? res : Array.isArray(res?.orders) ? res.orders : [];
+    }
+    if (deps?.skipContextLookup) return [];
+    const userId = user?.id ?? user?.userId;
+    if (!userId) return [];
+    let prisma = deps?.prisma;
+    if (!prisma) {
+      const mod = await import('../db/client.js');
+      prisma = mod.getPrisma?.();
+    }
+    if (!prisma?.order?.findMany) return [];
+    const rows = await prisma.order.findMany({
+      where: { userId },
+      orderBy: { placedAt: 'desc' },
+      take: 3,
+      select: {
+        id: true,
+        status: true,
+        total: true,
+        restaurant: { select: { name: true } },
+      },
+    });
+    return Array.isArray(rows) ? rows : [];
+  } catch (err) {
+    log.warn({ err: err?.message }, 'Soft-load recent orders failed; continuing chat turn');
+  }
+  return [];
+}
+
+/**
  * Softly load IST time-of-day suggestions without failing the chat turn.
  * @param {any} user
  * @param {any} deps
@@ -282,10 +322,11 @@ export async function runChatTurn(
     return donePayload;
   }
 
-  // Soft-load personalization context
-  const [usuals, suggestions] = await Promise.all([
+  // Soft-load personalization and recent orders context
+  const [usuals, suggestions, recentOrders] = await Promise.all([
     loadUsualsSoftly(user, deps, log),
     loadSuggestionsSoftly(user, deps, log),
+    loadRecentOrdersSoftly(user, deps, log),
   ]);
 
   const systemPrompt = buildSystemPrompt({
@@ -293,6 +334,7 @@ export async function runChatTurn(
     language: langDetection.language,
     usuals,
     suggestions,
+    recentOrders,
   });
 
   const llmClient = deps.llmClient ?? createLlmClient();

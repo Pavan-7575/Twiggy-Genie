@@ -203,7 +203,15 @@ export function ChatPanel({
                       <span style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</span>
                     ) : (
                       <>
-                        <SafeMarkdown text={msg.content || ''} />
+                        {msg.content ? (
+                          <SafeMarkdown text={msg.content} />
+                        ) : (
+                          msg.streaming && (
+                            <span style={{ color: 'var(--ink-muted)', fontSize: 13 }}>
+                              Thinking…
+                            </span>
+                          )
+                        )}
                         {msg.streaming && <span className="streaming-cursor" aria-label="Streaming response" />}
                       </>
                     )}

@@ -111,6 +111,9 @@ export default function App() {
   const chatAbortRef = useRef(null);
   const orderStreamCleanupRef = useRef(new Map());
   const toastTimerRef = useRef(null);
+  const loadedSessionKeyRef = useRef(null);
+  const streamingRef = useRef(false);
+  streamingRef.current = streaming;
 
   const showToast = useCallback((message, tone = 'info') => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -247,10 +250,12 @@ export default function App() {
           if (active) watchOrderStream(active.id);
         }
       }
-      if (histRes.status === 'fulfilled') {
+      if (histRes.status === 'fulfilled' && !streamingRef.current) {
         const hydrated = hydrateChatHistory(histRes.value);
-        setMessages(hydrated.messages);
-        if (hydrated.traces.length > 0) setTraces(hydrated.traces);
+        setMessages((prev) => (prev.length === 0 ? hydrated.messages : prev));
+        if (hydrated.traces.length > 0) {
+          setTraces((prev) => (prev.length === 0 ? hydrated.traces : prev));
+        }
       }
       if (usualsRes.status === 'fulfilled') {
         setUsuals(
@@ -272,8 +277,13 @@ export default function App() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      loadWorkspaceData();
+      const sessionKey = `${authMode}:authenticated`;
+      if (loadedSessionKeyRef.current !== sessionKey) {
+        loadedSessionKeyRef.current = sessionKey;
+        loadWorkspaceData();
+      }
     } else {
+      loadedSessionKeyRef.current = null;
       resetLocalState();
     }
   }, [isAuthenticated, authMode, loadWorkspaceData, resetLocalState]);

@@ -150,9 +150,9 @@ Untrusted catalog fields (restaurant descriptions, dish names) can carry adversa
 No in-memory `setTimeout()` owns order truth. `src/services/lifecycle.js` derives status strictly from persisted `placed_at`:
 - `0s`: `PLACED`
 - `20s`: `ACCEPTED`
-- `50s`: `PREPARING`
-- `90s`: `OUT_FOR_DELIVERY`
-- `140s`: `DELIVERED`
+- `40s`: `PREPARING`
+- `80s`: `OUT_FOR_DELIVERY`
+- `160s`: `DELIVERED`
 
 (All thresholds configurable via `LIFECYCLE_*_SECONDS` env vars.) `syncOrderLifecycle()` inserts missing `order_events` idempotently (`skipDuplicates: true`) and never resurrects `CANCELLED` orders. `GET /api/orders/:id/stream` pushes transitions over SSE with a 5s in-flight-guarded poll, `: keepalive\n\n` every 15s, and `Last-Event-ID` support.
 

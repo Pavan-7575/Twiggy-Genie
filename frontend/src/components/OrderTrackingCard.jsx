@@ -3,6 +3,7 @@ import {
   Ban,
   Check,
   Clock,
+  Copy,
   Loader2,
   Package,
   Radio,
@@ -43,9 +44,20 @@ export function OrderTrackingCard({
   compact = false,
 }) {
   const [cancelling, setCancelling] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const [error, setError] = useState(null);
 
   if (!order) return null;
+
+  const handleCopyId = async () => {
+    try {
+      await navigator.clipboard?.writeText(String(order.id));
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 1500);
+    } catch {
+      // Clipboard API unavailable in restricted contexts.
+    }
+  };
 
   const isCancelled = order.status === 'CANCELLED';
   const currentStepIdx = ORDER_STEPS.findIndex((s) => s.status === order.status);
@@ -77,9 +89,27 @@ export function OrderTrackingCard({
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-            <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+            <span
+              className="mono"
+              style={{ fontSize: 11, color: 'var(--ink-muted)' }}
+              title={order.id}
+            >
               {String(order.id).slice(0, 8)}…
             </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon-sm"
+              style={{ width: 22, height: 22, padding: 2 }}
+              onClick={handleCopyId}
+              aria-label={copiedId ? 'Order ID copied' : 'Copy full order ID'}
+              title={copiedId ? 'Copied!' : `Copy full ID: ${order.id}`}
+            >
+              {copiedId ? (
+                <Check size={12} strokeWidth={1.5} color="var(--veg-green)" aria-hidden="true" />
+              ) : (
+                <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
+              )}
+            </button>
             <span className="tabular" style={{ fontSize: 12, fontWeight: 700 }}>
               {formatInr(order.total)}
             </span>
@@ -245,7 +275,7 @@ export function OrderHistoryList({ orders, activeOrderId, onSelect }) {
             </span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--ink-muted)' }}>
-            <span className="mono">{String(ord.id).slice(0, 8)}</span>
+            <span className="mono" title={ord.id}>{String(ord.id).slice(0, 8)}…</span>
             <span className="tabular" style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
               {formatInr(ord.total)}
             </span>

@@ -121,17 +121,17 @@ function buildConfig() {
     ),
     lifecyclePreparingSeconds: parseIntEnv(
       process.env.LIFECYCLE_PREPARING_SECONDS,
-      50,
+      40,
       { min: 2 },
     ),
     lifecycleOutForDeliverySeconds: parseIntEnv(
       process.env.LIFECYCLE_OUT_FOR_DELIVERY_SECONDS,
-      90,
+      80,
       { min: 3 },
     ),
     lifecycleDeliveredSeconds: parseIntEnv(
       process.env.LIFECYCLE_DELIVERED_SECONDS,
-      140,
+      160,
       { min: 4 },
     ),
 
