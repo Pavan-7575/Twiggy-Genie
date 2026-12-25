@@ -68,6 +68,48 @@ async function loadUsualsSoftly(user, deps, log) {
 }
 
 /**
+ * Softly load the user's current live cart so ambiguity checks and add/set
+ * quantity edits always reflect exact cart state.
+ * @param {any} user
+ * @param {any} deps
+ * @param {any} log
+ */
+async function loadCurrentCartSoftly(user, deps, log) {
+  if (deps?.currentCart !== undefined) {
+    return deps.currentCart;
+  }
+  try {
+    if (deps?.skipContextLookup) return null;
+    const userId = user?.id ?? user?.userId;
+    if (!userId) return null;
+    let prisma = deps?.prisma;
+    if (!prisma) {
+      const mod = await import('../db/client.js');
+      prisma = mod.getPrisma?.();
+    }
+    if (!prisma?.cart?.findUnique) return null;
+    return await prisma.cart.findUnique({
+      where: { userId },
+      select: {
+        restaurantId: true,
+        restaurant: { select: { id: true, name: true } },
+        items: {
+          orderBy: { dishId: 'asc' },
+          select: {
+            dishId: true,
+            quantity: true,
+            dish: { select: { id: true, name: true, price: true } },
+          },
+        },
+      },
+    });
+  } catch (err) {
+    log.warn({ err: err?.message }, 'Soft-load current cart failed; continuing chat turn');
+  }
+  return null;
+}
+
+/**
  * Softly load the user's most recent orders so track_order/cancel_order work
  * even when an order was placed via the UI button rather than in chat.
  * @param {any} user
@@ -290,11 +332,14 @@ export async function runChatTurn(
   const langDetection = detectLanguage(trimmedMessage);
   const userId = user?.id ?? user?.userId;
 
+  // Soft-load current cart before ambiguity check so "add one more" / "make it two" works
+  const currentCart = await loadCurrentCartSoftly(user, deps, log);
+
   // Deterministic shortcut for ambiguous cold references ("make it two", "isko hata do")
   const ambiguity = detectAmbiguousAntecedent({
     message: trimmedMessage,
     history,
-    cart: deps.currentCart ?? null,
+    cart: currentCart,
     language: langDetection.language,
   });
 
@@ -335,6 +380,7 @@ export async function runChatTurn(
     usuals,
     suggestions,
     recentOrders,
+    currentCart,
   });
 
   const llmClient = deps.llmClient ?? createLlmClient();
