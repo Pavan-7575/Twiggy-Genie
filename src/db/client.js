@@ -8,6 +8,15 @@ import { requireEnv } from '../config/env.js';
 let prismaInstance = null;
 
 /**
+ * Shared interactive transaction timeouts generous enough for remote Neon WAN
+ * latency and brief scale-to-zero jitter.
+ */
+export const TX_OPTIONS = Object.freeze({
+  maxWait: 10_000,
+  timeout: 20_000,
+});
+
+/**
  * Return a lazily initialized Prisma 7 singleton backed by `@prisma/adapter-neon`
  * over `@neondatabase/serverless` WebSockets (`ws`).
  *

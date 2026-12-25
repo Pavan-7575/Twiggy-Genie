@@ -1,5 +1,5 @@
 import { config } from '../config/env.js';
-import { getPrisma } from '../db/client.js';
+import { TX_OPTIONS, getPrisma } from '../db/client.js';
 import { AppError } from '../middleware/error.js';
 import { computeEta } from './eta.js';
 import {
@@ -332,14 +332,9 @@ export async function addToCart(params, deps = {}) {
     const cart = await getOrCreateCart(tx, activeUser.id);
     await lockCartRow(tx, cart.id, deps);
 
-    const existingItem = await tx.cartItem.findUnique({
-      where: {
-        cartId_dishId: {
-          cartId: cart.id,
-          dishId: dish.id,
-        },
-      },
-    });
+    const currentItems = Array.isArray(cart.items) ? cart.items : [];
+    const existingItem =
+      currentItems.find((item) => item.dishId === dish.id) ?? null;
 
     // Always allow removing items, even if restaurant later closed or profile changed.
     if (mode === 'set' && quantity === 0) {
@@ -349,20 +344,20 @@ export async function addToCart(params, deps = {}) {
         });
       }
 
-      const remaining = await tx.cartItem.findMany({
-        where: { cartId: cart.id },
-        select: { id: true },
-      });
+      const remainingCount = existingItem
+        ? currentItems.length - 1
+        : currentItems.length;
 
-      await tx.cart.update({
-        where: { id: cart.id },
-        data: {
-          version: { increment: 1 },
-          ...(remaining.length === 0 ? { restaurantId: null } : {}),
-        },
-      });
-
-      await invalidatePendingConfirmations(tx, cart.id);
+      await Promise.all([
+        tx.cart.update({
+          where: { id: cart.id },
+          data: {
+            version: { increment: 1 },
+            ...(remainingCount === 0 ? { restaurantId: null } : {}),
+          },
+        }),
+        invalidatePendingConfirmations(tx, cart.id),
+      ]);
 
       const refreshed = await getOrCreateCart(tx, activeUser.id);
       return formatCartView(refreshed, activeUser);
@@ -398,11 +393,6 @@ export async function addToCart(params, deps = {}) {
         },
       );
     }
-
-    const currentItems = await tx.cartItem.findMany({
-      where: { cartId: cart.id },
-      select: { id: true },
-    });
 
     if (
       currentItems.length > 0 &&
@@ -449,19 +439,20 @@ export async function addToCart(params, deps = {}) {
       },
     });
 
-    await tx.cart.update({
-      where: { id: cart.id },
-      data: {
-        restaurantId: dish.restaurantId,
-        version: { increment: 1 },
-      },
-    });
-
-    await invalidatePendingConfirmations(tx, cart.id);
+    await Promise.all([
+      tx.cart.update({
+        where: { id: cart.id },
+        data: {
+          restaurantId: dish.restaurantId,
+          version: { increment: 1 },
+        },
+      }),
+      invalidatePendingConfirmations(tx, cart.id),
+    ]);
 
     const refreshed = await getOrCreateCart(tx, activeUser.id);
     return formatCartView(refreshed, activeUser);
-  });
+  }, TX_OPTIONS);
 }
 
 /**
@@ -500,17 +491,18 @@ export async function clearCart(params, deps = {}) {
       where: { cartId: cart.id },
     });
 
-    await tx.cart.update({
-      where: { id: cart.id },
-      data: {
-        restaurantId: null,
-        version: { increment: 1 },
-      },
-    });
-
-    await invalidatePendingConfirmations(tx, cart.id);
+    await Promise.all([
+      tx.cart.update({
+        where: { id: cart.id },
+        data: {
+          restaurantId: null,
+          version: { increment: 1 },
+        },
+      }),
+      invalidatePendingConfirmations(tx, cart.id),
+    ]);
 
     const refreshed = await getOrCreateCart(tx, activeUser.id);
     return formatCartView(refreshed, activeUser);
-  });
+  }, TX_OPTIONS);
 }

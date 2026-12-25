@@ -6,6 +6,7 @@ import { getPrisma } from '../db/client.js';
 import { createRequireAuth } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import { chatRateLimiter } from '../middleware/rate-limit.js';
+import { signInternalClerkToken } from '../services/clerk-profile.js';
 
 const chatBodySchema = z
   .object({
@@ -184,6 +185,8 @@ export function createChatRouter(deps = {}) {
             user: req.auth.user,
             bearerToken: req.auth.rawToken,
             refreshBearerToken,
+            signRefreshedToken:
+              req.auth.authType === 'clerk' ? signInternalClerkToken : undefined,
             message,
             history: effectiveHistory,
             voiceInitiated,

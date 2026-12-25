@@ -289,6 +289,7 @@ function safeParseToolArgs(rawArgs) {
  *   user: any,
  *   bearerToken: string,
  *   refreshBearerToken?: () => Promise<string | null>,
+ *   signRefreshedToken?: (token: string) => string | null,
  *   message: string,
  *   history?: Array<any>,
  *   voiceInitiated?: boolean,
@@ -309,7 +310,7 @@ function safeParseToolArgs(rawArgs) {
  * }} [deps]
  */
 export async function runChatTurn(
-  { user, bearerToken, refreshBearerToken, message, history = [], voiceInitiated = false, signal, onEvent },
+  { user, bearerToken, refreshBearerToken, signRefreshedToken, message, history = [], voiceInitiated = false, signal, onEvent },
   deps = {}
 ) {
   const startedAt = Date.now();
@@ -400,6 +401,7 @@ export async function runChatTurn(
       mcpClient = await createTwiggyMcpClient({
         bearerToken,
         refreshBearerToken,
+        signRefreshedToken,
         mcpUrl: deps.mcpUrl ?? config.publicMcpUrl,
         clientFactory: deps.mcpClientFactory,
       });

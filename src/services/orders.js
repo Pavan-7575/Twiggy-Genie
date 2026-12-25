@@ -1,5 +1,5 @@
 import { config } from '../config/env.js';
-import { getPrisma } from '../db/client.js';
+import { TX_OPTIONS, getPrisma } from '../db/client.js';
 import { AppError } from '../middleware/error.js';
 import { MAX_ITEM_QUANTITY, lockCartRow } from './cart.js';
 import { computeEta } from './eta.js';
@@ -517,7 +517,7 @@ export async function placeOrder(params, deps = {}) {
 
       const lifecycle = computeLifecycleState(order.placedAt, now, deps.schedule);
       return formatOrder(fullOrder, lifecycle, false);
-    });
+    }, TX_OPTIONS);
   } catch (error) {
     if (error?.code === 'P2002' && idempotencyKey) {
       const existing = await findReplayOrder(prisma);
@@ -658,7 +658,7 @@ export async function cancelOrder(params, deps = {}) {
       },
       false,
     );
-  });
+  }, TX_OPTIONS);
 }
 
 /**

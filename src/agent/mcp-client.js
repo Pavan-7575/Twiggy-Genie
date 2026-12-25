@@ -117,6 +117,7 @@ export function parseMcpToolResult(raw) {
  * @param {{
  *   bearerToken: string,
  *   refreshBearerToken?: () => Promise<string | null>,
+ *   signRefreshedToken?: (token: string) => string | null,
  *   mcpUrl?: string,
  *   clientName?: string,
  *   clientVersion?: string,
@@ -128,6 +129,7 @@ export async function createTwiggyMcpClient(options) {
   const {
     bearerToken,
     refreshBearerToken,
+    signRefreshedToken,
     mcpUrl = config.publicMcpUrl,
     clientName = 'twiggy-genie-agent',
     clientVersion = '1.0.0',
@@ -140,6 +142,7 @@ export async function createTwiggyMcpClient(options) {
   }
 
   let currentToken = bearerToken;
+  let tokenWasRefreshed = false;
   let inFlightRefresh = null;
 
   async function resolveActiveToken({ force = false } = {}) {
@@ -158,6 +161,7 @@ export async function createTwiggyMcpClient(options) {
         .then((nextToken) => {
           if (typeof nextToken === 'string' && nextToken.trim()) {
             currentToken = nextToken.trim();
+            tokenWasRefreshed = true;
           }
           return currentToken;
         })
@@ -169,10 +173,20 @@ export async function createTwiggyMcpClient(options) {
     return inFlightRefresh;
   }
 
+  function applyAuthHeaders(headers, token) {
+    headers.set('Authorization', `Bearer ${token}`);
+    if (tokenWasRefreshed && typeof signRefreshedToken === 'function') {
+      const sig = signRefreshedToken(token);
+      if (sig) {
+        headers.set('x-internal-clerk-refresh', sig);
+      }
+    }
+  }
+
   async function mcpAuthFetch(url, init = {}) {
     const token = await resolveActiveToken();
     const headers = new Headers(init?.headers ?? {});
-    headers.set('Authorization', `Bearer ${token}`);
+    applyAuthHeaders(headers, token);
     const response = await fetchImpl(url, { ...init, headers });
 
     if (response.status === 401 && typeof refreshBearerToken === 'function') {
@@ -182,11 +196,11 @@ export async function createTwiggyMcpClient(options) {
       } catch {
         bodyText = '';
       }
-      if (/session-token-expired|CLERK_UNAUTHORIZED/i.test(bodyText)) {
+      if (/session-token-expired|token-invalid-authorized-parties|CLERK_UNAUTHORIZED/i.test(bodyText)) {
         const refreshed = await resolveActiveToken({ force: true });
         if (refreshed && refreshed !== token) {
           const retryHeaders = new Headers(init?.headers ?? {});
-          retryHeaders.set('Authorization', `Bearer ${refreshed}`);
+          applyAuthHeaders(retryHeaders, refreshed);
           return fetchImpl(url, { ...init, headers: retryHeaders });
         }
       }

@@ -1,5 +1,5 @@
 import { config } from '../config/env.js';
-import { getPrisma } from '../db/client.js';
+import { TX_OPTIONS, getPrisma } from '../db/client.js';
 import { AppError } from '../middleware/error.js';
 import {
   MAX_ITEM_QUANTITY,
@@ -208,5 +208,5 @@ export async function previewOrder(params, deps = {}) {
           }
         : {}),
     };
-  });
+  }, TX_OPTIONS);
 }

@@ -7,7 +7,9 @@ import {
   getJwtSecondsRemaining,
 } from '../../src/agent/mcp-client.js';
 import {
+  INTERNAL_CLERK_REFRESH_HEADER,
   findOrCreateClerkUser,
+  signInternalClerkToken,
   toFetchRequest,
   verifyClerkRequest,
 } from '../../src/services/clerk-profile.js';
@@ -443,5 +445,59 @@ describe('clerk-profile & auth dispatcher: zero fallback between eval and clerk'
     assert.equal(refreshCount, 2);
     assert.equal(seenAuthHeaders[0], `Bearer ${freshToken}`);
     assert.equal(seenAuthHeaders[seenAuthHeaders.length - 1], `Bearer ${secondFreshToken}`);
+  });
+
+  it('enforces authorizedParties for external Clerk requests and relaxes azp only with valid internal HMAC', async () => {
+    const prevSecret = process.env.EVAL_TOKEN_SECRET;
+    process.env.EVAL_TOKEN_SECRET = TEST_SECRET;
+    try {
+      const token = 'clerk.backend.refreshed.jwt';
+      const sig = signInternalClerkToken(token);
+      assert.ok(sig && sig.length === 64);
+
+      const seenOpts = [];
+      const fakeClerk = {
+        async authenticateRequest(_req, opts) {
+          seenOpts.push(opts);
+          return {
+            isSignedIn: true,
+            toAuth: () => ({ userId: 'user_999', sessionClaims: {} }),
+          };
+        },
+      };
+
+      // Forged header must keep authorizedParties enforced strictly.
+      await verifyClerkRequest(
+        {
+          method: 'POST',
+          url: '/mcp',
+          headers: {
+            host: 'localhost:3000',
+            authorization: `Bearer ${token}`,
+            [INTERNAL_CLERK_REFRESH_HEADER]: 'deadbeef',
+          },
+        },
+        { clerkClient: fakeClerk, authorizedParties: ['http://localhost:5173'] },
+      );
+      assert.deepEqual(seenOpts[0], { authorizedParties: ['http://localhost:5173'] });
+
+      // Valid server-signed HMAC relaxes azp only for that exact refreshed token.
+      await verifyClerkRequest(
+        {
+          method: 'POST',
+          url: '/mcp',
+          headers: {
+            host: 'localhost:3000',
+            authorization: `Bearer ${token}`,
+            [INTERNAL_CLERK_REFRESH_HEADER]: sig,
+          },
+        },
+        { clerkClient: fakeClerk, authorizedParties: ['http://localhost:5173'] },
+      );
+      assert.deepEqual(seenOpts[1], {});
+    } finally {
+      if (prevSecret === undefined) delete process.env.EVAL_TOKEN_SECRET;
+      else process.env.EVAL_TOKEN_SECRET = prevSecret;
+    }
   });
 });
