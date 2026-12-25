@@ -142,20 +142,65 @@ export function resolveIstMealSlot(now = new Date()) {
 }
 
 /**
- * Score how well a dish name aligns with the current IST meal slot.
+ * Check whether a dish name matches the current IST meal slot.
+ * Using boolean matching (0 or 1) avoids unfairly boosting multi-keyword veg
+ * dish names (e.g. "Paneer Tikka Masala" = 3) over single-keyword dishes
+ * (e.g. "Hyderabadi Chicken Biryani" = 1).
  * @param {string} dishName
  * @param {string[]} keywords
  * @returns {number}
  */
 function scoreDishForSlot(dishName, keywords) {
   const lower = String(dishName ?? '').toLowerCase();
-  let score = 0;
   for (const kw of keywords) {
     if (lower.includes(kw)) {
-      score += 1;
+      return 1;
     }
   }
-  return score;
+  return 0;
+}
+
+/**
+ * Load real non-cancelled order counts per dish from persisted orders.
+ * Softly returns an empty map when unavailable (e.g. minimal DI test mocks).
+ * @param {any} prisma
+ * @returns {Promise<Map<string, number>>}
+ */
+async function loadDishOrderCounts(prisma) {
+  const counts = new Map();
+  try {
+    if (typeof prisma?.orderItem?.groupBy === 'function') {
+      const grouped = await prisma.orderItem.groupBy({
+        by: ['dishId'],
+        where: { order: { status: { not: 'CANCELLED' } } },
+        _sum: { quantity: true },
+        _count: { _all: true },
+      });
+      for (const row of grouped) {
+        const qty = Number(row?._sum?.quantity ?? row?._count?._all ?? 0);
+        if (row?.dishId && qty > 0) {
+          counts.set(row.dishId, qty);
+        }
+      }
+      return counts;
+    }
+    if (typeof prisma?.order?.findMany === 'function') {
+      const orders = await prisma.order.findMany({
+        where: { status: { not: 'CANCELLED' } },
+        select: { items: { select: { dishId: true, quantity: true } } },
+        take: 500,
+      });
+      for (const ord of orders) {
+        for (const it of ord?.items ?? []) {
+          if (!it?.dishId) continue;
+          counts.set(it.dishId, (counts.get(it.dishId) ?? 0) + (Number(it.quantity) || 1));
+        }
+      }
+    }
+  } catch {
+    // Soft fallback: still rank safely by IST meal match and dish rating.
+  }
+  return counts;
 }
 
 /**
@@ -180,22 +225,25 @@ export async function getTimeOfDaySuggestions(params, deps = {}) {
   const slot = resolveIstMealSlot(now);
   const targetCity = String(activeUser?.city ?? '').trim();
 
-  const restaurants = await prisma.restaurant.findMany({
-    where: {
-      isOpen: true,
-      ...(targetCity
-        ? {
-            city: {
-              equals: targetCity,
-              mode: 'insensitive',
-            },
-          }
-        : {}),
-    },
-    include: {
-      dishes: true,
-    },
-  });
+  const [restaurants, dishOrderCounts] = await Promise.all([
+    prisma.restaurant.findMany({
+      where: {
+        isOpen: true,
+        ...(targetCity
+          ? {
+              city: {
+                equals: targetCity,
+                mode: 'insensitive',
+              },
+            }
+          : {}),
+      },
+      include: {
+        dishes: true,
+      },
+    }),
+    loadDishOrderCounts(prisma),
+  ]);
 
   const candidates = [];
 
@@ -231,15 +279,22 @@ export async function getTimeOfDaySuggestions(params, deps = {}) {
         rating: Number(dish.rating),
         prepMinutes: dish.prepMinutes,
         openHours: restaurant.openHours,
+        orderCount: dishOrderCounts.get(dish.id) ?? 0,
         slotScore,
       });
     }
   }
 
   candidates.sort((a, b) => {
+    // 1. Meal-slot relevance (boolean 1/0 so multi-keyword veg names don't drown out non-veg/egg)
     if (b.slotScore !== a.slotScore) {
       return b.slotScore - a.slotScore;
     }
+    // 2. Most-ordered safe dishes across non-cancelled orders
+    if (b.orderCount !== a.orderCount) {
+      return b.orderCount - a.orderCount;
+    }
+    // 3. Highest dish rating
     if (b.rating !== a.rating) {
       return b.rating - a.rating;
     }

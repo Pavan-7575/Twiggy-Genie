@@ -36,7 +36,9 @@ export function getPrisma() {
     'pooled Neon PostgreSQL connection string for PrismaNeon',
   );
 
-  neonConfig.webSocketConstructor = ws;
+  if (typeof globalThis.WebSocket === 'undefined') {
+    neonConfig.webSocketConstructor = ws;
+  }
   const adapter = new PrismaNeon({ connectionString });
   prismaInstance = new PrismaClient({ adapter });
   return prismaInstance;

@@ -210,26 +210,38 @@ export default function App() {
     [getToken, upsertOrder],
   );
 
-  const loadWorkspaceData = useCallback(async () => {
+  const loadWorkspaceData = useCallback(async (attempt = 0) => {
     if (!isAuthenticated) return;
+    const tokenOpts = attempt > 0 && authMode === 'clerk' ? { skipCache: true } : undefined;
+    const scopedGetToken = tokenOpts ? (opts) => getToken(opts ?? tokenOpts) : getToken;
+
     try {
       const [profRes, cartRes, ordersRes, histRes, usualsRes, sugRes] =
         await Promise.allSettled([
-          getProfile(getToken),
-          getCart(getToken),
-          listOrders(getToken),
-          getChatHistory(getToken),
-          getUsuals(getToken),
-          getSuggestions(getToken),
+          getProfile(scopedGetToken),
+          getCart(scopedGetToken),
+          listOrders(scopedGetToken),
+          getChatHistory(scopedGetToken),
+          getUsuals(scopedGetToken),
+          getSuggestions(scopedGetToken),
         ]);
 
-      if (profRes.status === 'rejected' && profRes.reason?.status === 401) {
-        if (authMode === 'eval') {
+      if (profRes.status === 'rejected') {
+        const status = profRes.reason?.status;
+        if (status === 401 && authMode === 'eval') {
           signOutEval();
           resetLocalState();
           showToast('Session token expired or invalid. Please launch a new demo session.', 'error');
+          return;
         }
-        return;
+        // Retry transient startup/network/401-refresh hiccups so recommendations & profile load cleanly.
+        if (attempt < 3) {
+          const delayMs = 1000 * Math.pow(2, attempt);
+          setTimeout(() => {
+            loadWorkspaceData(attempt + 1);
+          }, delayMs);
+          return;
+        }
       }
 
       if (profRes.status === 'fulfilled') setProfile(normalizeProfile(profRes.value));
@@ -271,6 +283,13 @@ export default function App() {
       }
       setServerStatus('online');
     } catch (err) {
+      if (attempt < 3) {
+        const delayMs = 1000 * Math.pow(2, attempt);
+        setTimeout(() => {
+          loadWorkspaceData(attempt + 1);
+        }, delayMs);
+        return;
+      }
       showToast(err?.message || 'Could not load workspace data.', 'error');
     }
   }, [isAuthenticated, getToken, authMode, signOutEval, resetLocalState, showToast, watchOrderStream]);
