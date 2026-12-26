@@ -1,20 +1,23 @@
 import React from 'react';
 import { ShieldAlert } from 'lucide-react';
 
-function isSafeUrl(url) {
-  if (!url) return false;
+function getSafeHref(url) {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('//') || /^\/api(?:\/|$)/i.test(trimmed)) return null;
   try {
-    const parsed = new URL(url, window.location.origin);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    const parsed = new URL(trimmed, window.location.origin);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.href;
   } catch {
-    return false;
+    return null;
   }
 }
 
 function renderInline(text, keyPrefix) {
   const nodes = [];
   const pattern =
-    /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
+    /(`[^`]{1,300}`|\*\*[^*]{1,300}\*\*|\*[^*]{1,300}\*|\[[^\]]{1,200}\]\([^)]{1,1000}\))/g;
   let lastIndex = 0;
   let match;
   let idx = 0;
@@ -34,9 +37,10 @@ function renderInline(text, keyPrefix) {
       nodes.push(<em key={key}>{renderInline(token.slice(1, -1), `${key}-i`)}</em>);
     } else if (token.startsWith('[')) {
       const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-      if (linkMatch && isSafeUrl(linkMatch[2])) {
+      const safeHref = linkMatch ? getSafeHref(linkMatch[2]) : null;
+      if (linkMatch && safeHref) {
         nodes.push(
-          <a key={key} href={linkMatch[2]} target="_blank" rel="noopener noreferrer">
+          <a key={key} href={safeHref} target="_blank" rel="noopener noreferrer">
             {linkMatch[1]}
           </a>,
         );
@@ -73,10 +77,18 @@ function parseTableRow(line) {
 export function SafeMarkdown({ text }) {
   if (!text) return null;
 
-  const hasUntrustedTag = /<\/?untrusted_catalog_data>/i.test(text);
-  const cleaned = String(text)
-    .replace(/<\/?untrusted_catalog_data>/gi, '')
-    .replace(/\r\n/g, '\n');
+  const raw = String(text).replace(/\r\n/g, '\n');
+  const hasUntrustedTag = /<\/?untrusted_catalog_data\b[^>]*>/i.test(raw);
+  // Render anything inside <untrusted_catalog_data> as passive plain text (no links/headings).
+  const untrustedChunks = [];
+  const cleaned = raw.replace(
+    /<untrusted_catalog_data>([\s\S]*?)<\/untrusted_catalog_data>/gi,
+    (_m, inner) => {
+      const token = `__TWIGGY_UNTRUSTED_${untrustedChunks.length}__`;
+      untrustedChunks.push(String(inner ?? '').replace(/<\/?untrusted_catalog_data\b[^>]*>/gi, '').trim());
+      return `\n\n${token}\n\n`;
+    },
+  ).replace(/<\/?untrusted_catalog_data\b[^>]*>/gi, '');
 
   const lines = cleaned.split('\n');
   const blocks = [];
@@ -104,6 +116,20 @@ export function SafeMarkdown({ text }) {
 
     // Blank line
     if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    // Isolated plain-text untrusted catalog chunk (never parsed as Markdown or clickable links)
+    const untrustedMatch = /^__TWIGGY_UNTRUSTED_(\d+)__$/.exec(line.trim());
+    if (untrustedMatch) {
+      const chunk = untrustedChunks[Number(untrustedMatch[1])] ?? '';
+      blocks.push(
+        <p key={`untrusted-${i}`} className="untrusted-inline-note" style={{ display: 'block', margin: '6px 0' }}>
+          <ShieldAlert size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: 'middle' }} />
+          {chunk}
+        </p>,
+      );
       i++;
       continue;
     }

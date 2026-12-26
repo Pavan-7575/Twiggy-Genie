@@ -1,4 +1,5 @@
-import { AppError } from '../middleware/error.js';
+import { AppError, sanitizeMessage } from '../middleware/error.js';
+import { logger } from '../utils/logger.js';
 import { addToCart, viewCart } from '../services/cart.js';
 import { previewOrder } from '../services/confirmation.js';
 import { wrapUntrustedText } from '../services/guardrails.js';
@@ -67,6 +68,15 @@ function toToolError(error) {
     };
   }
 
+  logger.error(
+    {
+      errName: error?.name || 'Error',
+      errCode: error?.code,
+      errMessage: sanitizeMessage(error?.message),
+    },
+    'Unexpected MCP tool execution error',
+  );
+
   return {
     isError: true,
     content: [
@@ -75,10 +85,7 @@ function toToolError(error) {
         text: JSON.stringify({
           error: {
             code: 'TOOL_EXECUTION_ERROR',
-            message:
-              error instanceof Error && error.message
-                ? error.message
-                : 'Tool execution failed.',
+            message: 'Tool execution failed.',
           },
         }),
       },
@@ -88,14 +95,16 @@ function toToolError(error) {
 
 /**
  * Ensure any catalog description string returned from a tool payload is safely
- * enclosed inside `<untrusted_catalog_data>` tags without double-wrapping.
+ * enclosed inside `<untrusted_catalog_data>` tags without double-wrapping,
+ * while always escaping any embedded interior delimiter tags.
  * @param {string | null | undefined} value
  * @returns {string}
  */
 function ensureUntrustedWrapped(value) {
-  const str = String(value ?? '');
+  const str = String(value ?? '').trim();
   if (str.startsWith('<untrusted_catalog_data>') && str.endsWith('</untrusted_catalog_data>')) {
-    return str;
+    const inner = str.slice('<untrusted_catalog_data>'.length, -'</untrusted_catalog_data>'.length);
+    return wrapUntrustedText(inner);
   }
   return wrapUntrustedText(str);
 }

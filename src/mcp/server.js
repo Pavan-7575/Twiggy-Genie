@@ -42,7 +42,13 @@ export function mountMcpEndpoint(app, deps = {}) {
   handlers.push(async function handleMcpRequest(req, res) {
     let userContext;
     try {
-      userContext = await resolver(req, deps);
+      userContext = await resolver(req, {
+        ...deps,
+        clerkDeps: {
+          ...(deps.clerkDeps ?? {}),
+          allowInternalRefresh: true,
+        },
+      });
       if (!userContext?.userId || !userContext?.user) {
         return res.status(401).json({
           error: {

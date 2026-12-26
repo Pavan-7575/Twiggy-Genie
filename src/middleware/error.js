@@ -47,14 +47,16 @@ function formatZodIssues(issues) {
 }
 
 /**
- * Scrub obvious bearer tokens from unexpected error strings before logging.
+ * Scrub obvious bearer tokens, API keys, JWTs, and DB URLs from error strings.
  * @param {unknown} value
  * @returns {string}
  */
-function sanitizeMessage(value) {
+export function sanitizeMessage(value) {
   const raw = typeof value === 'string' ? value : String(value ?? '');
   return raw
-    .replace(/Bearer\s+[A-Za-z0-9._\-~+/=]+/gi, 'Bearer [REDACTED]')
+    .replace(/Bearer(?:\s+|%20)+[A-Za-z0-9._\-~+/=]+/gi, 'Bearer [REDACTED]')
+    .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, 'postgresql://[REDACTED]')
+    .replace(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED_JWT]')
     .replace(/gsk_[A-Za-z0-9_-]+/g, '[REDACTED]')
     .replace(/sk_(?:test|live)_[A-Za-z0-9_-]+/g, '[REDACTED]');
 }

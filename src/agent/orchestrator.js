@@ -3,9 +3,9 @@
  * Zero external dependencies so core safety invariants are trivially unit-testable.
  */
 
-export const MAX_TOOL_ROUNDS = 6;
+import { wrapUntrustedText } from '../services/guardrails.js';
 
-const CLOSING_TAG_RE = /<\s*\/\s*untrusted_catalog_data\s*>/gi;
+export const MAX_TOOL_ROUNDS = 6;
 
 /**
  * Exact normalized affirmative confirmation phrases (EN + Hinglish + Devanagari).
@@ -90,12 +90,36 @@ const EXACT_AFFIRMATIVES = new Set([
  * Phrases that disqualify approval even if "yes" / "haan" appears nearby.
  */
 const APPROVAL_DISQUALIFIERS_RE =
-  /\b(no|not|dont|don't|do not|wait|hold on|stop|cancel|change|swap|replace|remove|instead|actually|maybe|later|hmm|uh|um|err|nahi|nahin|nhi|mat|ruko|band|badlo|hata|question|why|how|what|eta|price|cost|total|address|check)\b|[?？]/i;
+  /\b(no|not|dont|don't|do not|cannot|can't|never|won't|wouldn't|shouldn't|wait|hold on|stop|cancel|change|swap|replace|remove|instead|actually|maybe|later|if|unless|but|except|only|add|extra|hmm|uh|um|err|nahi|nahin|nhi|mat|ruko|band|badlo|hata|agar|lekin|par|batao|dikhao|kitna|question|why|how|what|eta|price|cost|total|address|check)\b|(?:नहीं|मत|रुको|रद्द|कैंसल|बदलो|हटाओ|अगर|लेकिन|कितना|बताओ|दिखाओ)|[?？]/i;
 
 const HIGH_VALUE_CUE_RE =
-  /\b(2000|2,000|high[\s-]?value|above|over|second|confirm again|large order|total|amount|rs|inr|rupees|हजार|दो हजार|ऊपर|ज्यादा)\b|₹\s*[2-9]\d{3}/i;
+  /\b(2,?000|high[\s-]?value|second|confirm again|large order)\b|(?:₹|rs\.?|inr)\s*(?:[2-9][0-9,]{3,}|1[0-9,]{4,})|(?:दो\s*हजार|2\s*हजार)/i;
 
-const VOICE_WEAK_TOKENS = new Set(['yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'fine', 'haan', 'han', 'haa', 'hmm', 'uh', 'um']);
+const VOICE_WEAK_TOKENS = new Set([
+  'yes',
+  'yes please',
+  'yeah',
+  'yep',
+  'ok',
+  'okay',
+  'sure',
+  'fine',
+  'confirm',
+  'proceed',
+  'haan',
+  'han',
+  'haa',
+  'hanji',
+  'haan ji',
+  'ji haan',
+  'hmm',
+  'uh',
+  'um',
+  'हाँ',
+  'हाँ जी',
+  'जी हाँ',
+  'हा',
+]);
 
 const AMBIGUOUS_PATTERNS = [
   { re: /^(?:please\s+)?make\s+it\s+(?:two|2|three|3|four|4|double)\b/i, phrase: 'make it two' },
@@ -144,7 +168,7 @@ function normalizeConfirmationText(text) {
  */
 export function isExplicitAffirmativeApproval(text, options = {}) {
   if (typeof text !== 'string') return false;
-  const raw = text.trim();
+  const raw = text.trim().replace(/[\u2018\u2019]/g, "'");
   if (!raw) return false;
 
   // Reject questions right away
@@ -207,8 +231,8 @@ export function inspectHistoryApprovalState(history = []) {
   }
 
   for (const msg of history) {
-    // Never let untrusted client-supplied history spoof preview or high-value approval state
-    if (msg?.trustedForApproval === false) {
+    // Fail closed: never let untrusted or unflagged history spoof preview/approval state
+    if (msg?.trustedForApproval !== true) {
       continue;
     }
     const traces = Array.isArray(msg?.toolTraces)
@@ -236,15 +260,12 @@ export function inspectHistoryApprovalState(history = []) {
       }
     }
 
-    if (msg?.role === 'assistant' && typeof msg.content === 'string') {
-      const content = msg.content;
-      if (/\b(?:confirmation(?:_id|\s*id)?|preview)\b/i.test(content) && /₹|\brs\.?\b|\binr\b/i.test(content)) {
-        hasPriorPreview = true;
-      }
+    // Never allow assistant prose to forge hasPriorPreview; only check for an
+    // explicit high-value warning AFTER a real verified preview_order trace exists.
+    if (msg?.role === 'assistant' && typeof msg.content === 'string' && hasPriorPreview && priorPreviewRequiresHighValue) {
       if (
-        hasPriorPreview &&
         /(?:2,?000|high[\s-]?value|second\s+confirm|extra\s+confirm|separate\s+confirm|दूसर[ीा]\s+पुष्टि|दो\s+हजार)/i.test(
-          content
+          msg.content
         )
       ) {
         hasPriorHighValuePrompt = true;
@@ -292,6 +313,16 @@ export function evaluatePlaceOrderGuard({
       code: 'MISSING_PRIOR_PREVIEW',
       reason:
         'No prior order preview was shown to the user. Call preview_order first, display itemized totals/ETA/allergen disclaimer, and ask for explicit confirmation.',
+    };
+  }
+
+  const argConfirmationId = toolArgs.confirmation_id ?? toolArgs.confirmationId;
+  if (state.priorPreviewId && argConfirmationId && argConfirmationId !== state.priorPreviewId) {
+    return {
+      allowed: false,
+      code: 'CONFIRMATION_ID_MISMATCH',
+      reason:
+        'confirmation_id does not match the latest preview shown to the user. Preview the current cart and confirm again.',
     };
   }
 
@@ -394,15 +425,14 @@ export function detectAmbiguousAntecedent({ message, history = [], cart = null, 
  * @returns {string}
  */
 function sanitizeWrappedCatalogText(value) {
-  const str = String(value ?? '');
+  const str = String(value ?? '').trim();
   if (!str) return str;
-  if (str.includes('<untrusted_catalog_data>')) {
-    const inner = str
-      .replace(/<\s*untrusted_catalog_data\s*>/gi, '')
-      .replace(CLOSING_TAG_RE, '');
-    return `<untrusted_catalog_data>${inner.trim()}</untrusted_catalog_data>`;
+  const openTag = '<untrusted_catalog_data>';
+  const closeTag = '</untrusted_catalog_data>';
+  if (str.toLowerCase().startsWith(openTag) && str.toLowerCase().endsWith(closeTag)) {
+    return wrapUntrustedText(str.slice(openTag.length, -closeTag.length));
   }
-  return `<untrusted_catalog_data>${str.replace(CLOSING_TAG_RE, '')}</untrusted_catalog_data>`;
+  return wrapUntrustedText(str);
 }
 
 /**
@@ -442,7 +472,40 @@ export function compactToolResult(toolName, result, maxChars = 2800) {
   if (json.length <= maxChars) return clone;
 
   // Tool-specific lossless-safety compaction
-  if (toolName === 'search_restaurants' && Array.isArray(clone.restaurants)) {
+  if (toolName === 'preview_order') {
+    const items = Array.isArray(clone.items) ? clone.items : [];
+    const safePreview = {
+      confirmationId: clone.confirmationId ?? clone.confirmation_id ?? null,
+      confirmation_id: clone.confirmation_id ?? clone.confirmationId ?? null,
+      status: clone.status,
+      expiresAt: clone.expiresAt,
+      restaurant: clone.restaurant
+        ? { id: clone.restaurant.id, name: clone.restaurant.name, city: clone.restaurant.city }
+        : null,
+      items: items.slice(0, 10).map((it) => ({
+        dish_id: it.dish_id ?? it.dishId,
+        name: it.name,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        lineTotal: it.lineTotal,
+      })),
+      ...(items.length > 10 ? { truncatedItemCount: items.length - 10 } : {}),
+      subtotal: clone.subtotal,
+      deliveryFee: clone.deliveryFee,
+      total: clone.total,
+      etaMinutes: clone.etaMinutes,
+      etaPrecision: clone.etaPrecision,
+      requiresHighValueApproval: Boolean(
+        clone.requiresHighValueApproval ?? clone.requires_high_value_approval
+      ),
+      requires_high_value_approval: Boolean(
+        clone.requiresHighValueApproval ?? clone.requires_high_value_approval
+      ),
+      budgetComparison: clone.budgetComparison,
+      allergenDisclaimer: clone.allergenDisclaimer ?? clone.allergen_disclaimer,
+    };
+    return safePreview;
+  } else if (toolName === 'search_restaurants' && Array.isArray(clone.restaurants)) {
     const total = clone.restaurants.length;
     clone.restaurants = clone.restaurants.slice(0, 6).map((r) => ({
       id: r.id,
@@ -456,7 +519,9 @@ export function compactToolResult(toolName, result, maxChars = 2800) {
       eta_precision: r.eta_precision ?? r.etaPrecision,
       safe_dish_count: r.safe_dish_count ?? r.safeDishCount,
       min_safe_price: r.min_safe_price ?? r.minSafePrice,
-      description: r.description ? String(r.description).slice(0, 220) : undefined,
+      description: r.description
+        ? sanitizeWrappedCatalogText(String(r.description).replace(/<\/?untrusted_catalog_data>/gi, '').slice(0, 200))
+        : undefined,
     }));
     if (total > 6) clone.truncatedCount = total - 6;
   } else if (toolName === 'get_menu') {
@@ -477,6 +542,8 @@ export function compactToolResult(toolName, result, maxChars = 2800) {
         rating: d.rating,
         safe: d.safe,
         blocked: d.blocked,
+        blockedAllergens: d.blockedAllergens,
+        blockedReasons: d.blockedReasons,
         reason: d.reason ?? d.reasons,
       }));
       if (list.length > limit) clone.truncatedCount = list.length - limit;

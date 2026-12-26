@@ -6,7 +6,7 @@ import { getPrisma } from '../db/client.js';
 export const INTERNAL_CLERK_REFRESH_HEADER = 'x-internal-clerk-refresh';
 
 function getInternalRefreshSecret() {
-  return config.clerkSecretKey || config.evalTokenSecret || '';
+  return config.clerkSecretKey || '';
 }
 
 /**
@@ -30,12 +30,15 @@ export function signInternalClerkToken(token) {
  * @returns {boolean}
  */
 export function isValidInternalClerkRefresh(token, signature) {
-  if (typeof signature !== 'string' || !signature || typeof token !== 'string' || !token) {
+  if (typeof signature !== 'string' || !/^[0-9a-f]{64}$/i.test(signature) || typeof token !== 'string' || !token) {
     return false;
   }
   const expected = signInternalClerkToken(token);
-  if (!expected || expected.length !== signature.length) return false;
-  return timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(signature, 'utf8'));
+  if (!expected) return false;
+  const expectedBuf = Buffer.from(expected, 'hex');
+  const providedBuf = Buffer.from(signature, 'hex');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return timingSafeEqual(expectedBuf, providedBuf);
 }
 
 const DEFAULT_CLERK_CITY = 'Bengaluru';
@@ -157,6 +160,7 @@ export async function verifyClerkRequest(req, deps = {}) {
   const client = deps.clerkClient ?? defaultClerkClient;
   const authorizedParties = deps.authorizedParties ?? config.clerkAuthorizedParties;
 
+  const allowInternalRefresh = Boolean(deps.allowInternalRefresh);
   let requestState;
   try {
     const fetchRequest = toFetchRequest(req);
@@ -164,10 +168,11 @@ export async function verifyClerkRequest(req, deps = {}) {
     const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
     const bearerToken = bearerMatch ? bearerMatch[1] : '';
     const internalSig = fetchRequest.headers.get(INTERNAL_CLERK_REFRESH_HEADER);
-    const isBackendRefreshed = isValidInternalClerkRefresh(bearerToken, internalSig);
+    const isBackendRefreshed =
+      allowInternalRefresh && isValidInternalClerkRefresh(bearerToken, internalSig);
 
     // Always verify Clerk RS256 signature & session validity; only skip browser
-    // `azp` check for tokens freshly minted by our own backend via
+    // `azp` check on /mcp for tokens freshly minted by our own backend via
     // `clerkClient.sessions.getToken()` (which omits browser `azp`).
     requestState = await client.authenticateRequest(
       fetchRequest,

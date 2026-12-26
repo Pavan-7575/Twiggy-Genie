@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { SUPPORTED_CITIES, getCityCentroid } from '../config/cities.js';
-import { getPrisma } from '../db/client.js';
+import { TX_OPTIONS, getPrisma } from '../db/client.js';
 import { createRequireAuth } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/error.js';
 import {
@@ -19,7 +19,7 @@ const patchProfileSchema = z
     longitude: z.number().finite().min(-180).max(180).nullable().optional(),
     diet: z.string().trim().min(1).max(32).optional(),
     allergens: z.array(z.string().trim().min(1).max(64)).max(25).optional(),
-    defaultBudget: z.number().finite().positive().max(1000000).nullable().optional(),
+    defaultBudget: z.number().finite().min(0.01).max(1000000).nullable().optional(),
   })
   .strict();
 
@@ -133,16 +133,38 @@ export function createProfileRouter(deps = {}) {
         data.defaultBudget =
           parsed.data.defaultBudget === null
             ? null
-            : (toPaise(parsed.data.defaultBudget) / 100).toFixed(2);
+            : (toPaise(parsed.data.defaultBudget.toFixed(2)) / 100).toFixed(2);
       }
+
+      const invalidatesConfirmation =
+        data.city !== undefined ||
+        data.address !== undefined ||
+        data.latitude !== undefined ||
+        data.longitude !== undefined ||
+        data.diet !== undefined ||
+        data.allergens !== undefined;
 
       const prisma = deps.prisma ?? getPrisma();
       const updated =
         Object.keys(data).length > 0
-          ? await prisma.user.update({
-              where: { id: req.auth.userId },
-              data,
-            })
+          ? invalidatesConfirmation &&
+            typeof prisma.$transaction === 'function' &&
+            typeof prisma.orderConfirmation?.updateMany === 'function'
+            ? await prisma.$transaction(async (tx) => {
+                const saved = await tx.user.update({
+                  where: { id: req.auth.userId },
+                  data,
+                });
+                await tx.orderConfirmation.updateMany({
+                  where: { userId: req.auth.userId, status: 'PENDING' },
+                  data: { status: 'INVALIDATED' },
+                });
+                return saved;
+              }, TX_OPTIONS)
+            : await prisma.user.update({
+                where: { id: req.auth.userId },
+                data,
+              })
           : (await prisma.user.findUnique({ where: { id: req.auth.userId } })) ??
             req.auth.user;
 

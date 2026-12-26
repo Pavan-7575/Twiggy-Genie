@@ -276,7 +276,7 @@ function safeParseToolArgs(rawArgs) {
   if (!rawArgs || typeof rawArgs !== 'string') return {};
   try {
     const parsed = JSON.parse(rawArgs);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -449,7 +449,7 @@ export async function runChatTurn(
         tool_calls: completion.toolCalls,
       });
 
-      for (const tc of completion.toolCalls) {
+      for (const tc of completion.toolCalls.slice(0, 8)) {
         if (signal?.aborted) {
           throw signal.reason ?? new Error('Client disconnected');
         }
@@ -535,7 +535,7 @@ export async function runChatTurn(
         }
 
         // Update local shadow history so subsequent tool calls in same turn see state changes
-        historyState.push({ role: 'tool', toolTraces: [trace] });
+        historyState.push({ role: 'tool', trustedForApproval: true, toolTraces: [trace] });
 
         messages.push({
           role: 'tool',

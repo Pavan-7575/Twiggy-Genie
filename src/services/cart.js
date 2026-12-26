@@ -329,8 +329,20 @@ export async function addToCart(params, deps = {}) {
       throw new AppError(404, 'DISH_NOT_FOUND', `Dish ${trimmedDishId} was not found.`);
     }
 
-    const cart = await getOrCreateCart(tx, activeUser.id);
-    await lockCartRow(tx, cart.id, deps);
+    const stubCart = await getOrCreateCart(tx, activeUser.id);
+    await lockCartRow(tx, stubCart.id, deps);
+    // Re-read cart state AFTER holding the FOR UPDATE row lock (prevents TOCTOU races).
+    const cart =
+      (await tx.cart.findUnique({
+        where: { id: stubCart.id },
+        include: {
+          restaurant: true,
+          items: {
+            include: { dish: { include: { restaurant: true } } },
+            orderBy: { dishId: 'asc' },
+          },
+        },
+      })) ?? stubCart;
 
     const currentItems = Array.isArray(cart.items) ? cart.items : [];
     const existingItem =
@@ -348,16 +360,14 @@ export async function addToCart(params, deps = {}) {
         ? currentItems.length - 1
         : currentItems.length;
 
-      await Promise.all([
-        tx.cart.update({
-          where: { id: cart.id },
-          data: {
-            version: { increment: 1 },
-            ...(remainingCount === 0 ? { restaurantId: null } : {}),
-          },
-        }),
-        invalidatePendingConfirmations(tx, cart.id),
-      ]);
+      await tx.cart.update({
+        where: { id: cart.id },
+        data: {
+          version: { increment: 1 },
+          ...(remainingCount === 0 ? { restaurantId: null } : {}),
+        },
+      });
+      await invalidatePendingConfirmations(tx, cart.id);
 
       const refreshed = await getOrCreateCart(tx, activeUser.id);
       return formatCartView(refreshed, activeUser);
@@ -439,16 +449,14 @@ export async function addToCart(params, deps = {}) {
       },
     });
 
-    await Promise.all([
-      tx.cart.update({
-        where: { id: cart.id },
-        data: {
-          restaurantId: dish.restaurantId,
-          version: { increment: 1 },
-        },
-      }),
-      invalidatePendingConfirmations(tx, cart.id),
-    ]);
+    await tx.cart.update({
+      where: { id: cart.id },
+      data: {
+        restaurantId: dish.restaurantId,
+        version: { increment: 1 },
+      },
+    });
+    await invalidatePendingConfirmations(tx, cart.id);
 
     const refreshed = await getOrCreateCart(tx, activeUser.id);
     return formatCartView(refreshed, activeUser);
@@ -484,23 +492,33 @@ export async function clearCart(params, deps = {}) {
   return prisma.$transaction(async (tx) => {
     const activeUser =
       (await tx.user?.findUnique?.({ where: { id: user.id } })) ?? user;
-    const cart = await getOrCreateCart(tx, activeUser.id);
-    await lockCartRow(tx, cart.id, deps);
+    const stubCart = await getOrCreateCart(tx, activeUser.id);
+    await lockCartRow(tx, stubCart.id, deps);
+    // Re-read cart state AFTER holding the FOR UPDATE row lock (prevents TOCTOU races).
+    const cart =
+      (await tx.cart.findUnique({
+        where: { id: stubCart.id },
+        include: {
+          restaurant: true,
+          items: {
+            include: { dish: { include: { restaurant: true } } },
+            orderBy: { dishId: 'asc' },
+          },
+        },
+      })) ?? stubCart;
 
     await tx.cartItem.deleteMany({
       where: { cartId: cart.id },
     });
 
-    await Promise.all([
-      tx.cart.update({
-        where: { id: cart.id },
-        data: {
-          restaurantId: null,
-          version: { increment: 1 },
-        },
-      }),
-      invalidatePendingConfirmations(tx, cart.id),
-    ]);
+    await tx.cart.update({
+      where: { id: cart.id },
+      data: {
+        restaurantId: null,
+        version: { increment: 1 },
+      },
+    });
+    await invalidatePendingConfirmations(tx, cart.id);
 
     const refreshed = await getOrCreateCart(tx, activeUser.id);
     return formatCartView(refreshed, activeUser);

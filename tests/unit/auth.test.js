@@ -447,13 +447,19 @@ describe('clerk-profile & auth dispatcher: zero fallback between eval and clerk'
     assert.equal(seenAuthHeaders[seenAuthHeaders.length - 1], `Bearer ${secondFreshToken}`);
   });
 
-  it('enforces authorizedParties for external Clerk requests and relaxes azp only with valid internal HMAC', async () => {
-    const prevSecret = process.env.EVAL_TOKEN_SECRET;
+  it('enforces authorizedParties for external Clerk requests and relaxes azp only on MCP with valid CLERK_SECRET_KEY HMAC', async () => {
+    const prevClerkSecret = process.env.CLERK_SECRET_KEY;
+    const prevEvalSecret = process.env.EVAL_TOKEN_SECRET;
+    process.env.CLERK_SECRET_KEY = '';
     process.env.EVAL_TOKEN_SECRET = TEST_SECRET;
     try {
       const token = 'clerk.backend.refreshed.jwt';
+      // Must NOT fall back to EVAL_TOKEN_SECRET when CLERK_SECRET_KEY is unset.
+      assert.equal(signInternalClerkToken(token), null);
+
+      process.env.CLERK_SECRET_KEY = 'sk_test_dummy_clerk_secret_for_hmac_unit_test';
       const sig = signInternalClerkToken(token);
-      assert.ok(sig && sig.length === 64);
+      assert.ok(sig && /^[0-9a-f]{64}$/.test(sig));
 
       const seenOpts = [];
       const fakeClerk = {
@@ -477,11 +483,26 @@ describe('clerk-profile & auth dispatcher: zero fallback between eval and clerk'
             [INTERNAL_CLERK_REFRESH_HEADER]: 'deadbeef',
           },
         },
-        { clerkClient: fakeClerk, authorizedParties: ['http://localhost:5173'] },
+        { clerkClient: fakeClerk, authorizedParties: ['http://localhost:5173'], allowInternalRefresh: true },
       );
       assert.deepEqual(seenOpts[0], { authorizedParties: ['http://localhost:5173'] });
 
-      // Valid server-signed HMAC relaxes azp only for that exact refreshed token.
+      // Valid HMAC on non-MCP route (allowInternalRefresh omitted/false) MUST keep authorizedParties.
+      await verifyClerkRequest(
+        {
+          method: 'POST',
+          url: '/api/profile',
+          headers: {
+            host: 'localhost:3000',
+            authorization: `Bearer ${token}`,
+            [INTERNAL_CLERK_REFRESH_HEADER]: sig,
+          },
+        },
+        { clerkClient: fakeClerk, authorizedParties: ['http://localhost:5173'] },
+      );
+      assert.deepEqual(seenOpts[1], { authorizedParties: ['http://localhost:5173'] });
+
+      // Valid server-signed HMAC relaxes azp only when allowInternalRefresh is true (MCP).
       await verifyClerkRequest(
         {
           method: 'POST',
@@ -492,12 +513,14 @@ describe('clerk-profile & auth dispatcher: zero fallback between eval and clerk'
             [INTERNAL_CLERK_REFRESH_HEADER]: sig,
           },
         },
-        { clerkClient: fakeClerk, authorizedParties: ['http://localhost:5173'] },
+        { clerkClient: fakeClerk, authorizedParties: ['http://localhost:5173'], allowInternalRefresh: true },
       );
-      assert.deepEqual(seenOpts[1], {});
+      assert.deepEqual(seenOpts[2], {});
     } finally {
-      if (prevSecret === undefined) delete process.env.EVAL_TOKEN_SECRET;
-      else process.env.EVAL_TOKEN_SECRET = prevSecret;
+      if (prevClerkSecret === undefined) delete process.env.CLERK_SECRET_KEY;
+      else process.env.CLERK_SECRET_KEY = prevClerkSecret;
+      if (prevEvalSecret === undefined) delete process.env.EVAL_TOKEN_SECRET;
+      else process.env.EVAL_TOKEN_SECRET = prevEvalSecret;
     }
   });
 });

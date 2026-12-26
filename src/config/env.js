@@ -65,6 +65,17 @@ function parseCsvEnv(raw, fallback) {
 function buildConfig() {
   const port = parseIntEnv(process.env.PORT, 3000, { min: 1, max: 65535 });
   const nodeEnv = process.env.NODE_ENV || 'development';
+  const trustProxyRaw = process.env.TRUST_PROXY;
+  const trustProxy =
+    trustProxyRaw === undefined || trustProxyRaw === ''
+      ? 1
+      : trustProxyRaw === 'false' || trustProxyRaw === '0'
+        ? false
+        : trustProxyRaw === 'true'
+          ? 1
+          : Number.isInteger(Number(trustProxyRaw))
+            ? Number(trustProxyRaw)
+            : trustProxyRaw;
   const corsOrigins = parseCsvEnv(process.env.CORS_ORIGINS, [
     'http://localhost:5173',
   ]);
@@ -76,6 +87,7 @@ function buildConfig() {
   return {
     port,
     nodeEnv,
+    trustProxy,
     isProduction: nodeEnv === 'production',
     isTest: nodeEnv === 'test',
     logLevel: process.env.LOG_LEVEL || (nodeEnv === 'test' ? 'silent' : 'info'),
@@ -226,11 +238,19 @@ export function assertServerEnv(options = {}) {
     }
   }
 
+  const cfg = buildConfig();
+  if (cfg.corsOrigins.includes('*')) {
+    errors.push('CORS_ORIGINS must not contain "*" when credentials are enabled.');
+  }
+  if (cfg.clerkAuthorizedParties.includes('*')) {
+    errors.push('CLERK_AUTHORIZED_PARTIES must not contain "*".');
+  }
+
   if (errors.length > 0) {
     throw new Error(
       `Invalid server environment configuration:\n- ${errors.join('\n- ')}`,
     );
   }
 
-  return buildConfig();
+  return cfg;
 }

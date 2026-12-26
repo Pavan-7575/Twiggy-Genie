@@ -183,25 +183,45 @@ export async function createTwiggyMcpClient(options) {
     }
   }
 
+  let expectedOrigin;
+  try {
+    const parsedMcpUrl = new URL(mcpUrl);
+    if (parsedMcpUrl.protocol !== 'http:' && parsedMcpUrl.protocol !== 'https:') {
+      throw new Error('Invalid MCP URL protocol');
+    }
+    expectedOrigin = parsedMcpUrl.origin;
+  } catch {
+    throw new Error('Invalid MCP server URL configuration');
+  }
+
+  async function readBoundedText(response, maxBytes = 4096) {
+    try {
+      const cloned = response.clone();
+      const text = await cloned.text();
+      return text.slice(0, maxBytes);
+    } catch {
+      return '';
+    }
+  }
+
   async function mcpAuthFetch(url, init = {}) {
+    const targetUrl = new URL(String(url), mcpUrl);
+    if (targetUrl.origin !== expectedOrigin) {
+      throw new Error('Refusing to send MCP credentials to an unexpected origin');
+    }
     const token = await resolveActiveToken();
     const headers = new Headers(init?.headers ?? {});
     applyAuthHeaders(headers, token);
-    const response = await fetchImpl(url, { ...init, headers });
+    const response = await fetchImpl(url, { ...init, headers, redirect: 'error' });
 
     if (response.status === 401 && typeof refreshBearerToken === 'function') {
-      let bodyText = '';
-      try {
-        bodyText = await response.clone().text();
-      } catch {
-        bodyText = '';
-      }
+      const bodyText = await readBoundedText(response);
       if (/session-token-expired|token-invalid-authorized-parties|CLERK_UNAUTHORIZED/i.test(bodyText)) {
         const refreshed = await resolveActiveToken({ force: true });
         if (refreshed && refreshed !== token) {
           const retryHeaders = new Headers(init?.headers ?? {});
           applyAuthHeaders(retryHeaders, refreshed);
-          return fetchImpl(url, { ...init, headers: retryHeaders });
+          return fetchImpl(url, { ...init, headers: retryHeaders, redirect: 'error' });
         }
       }
     }

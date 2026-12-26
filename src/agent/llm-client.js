@@ -14,8 +14,10 @@ import { config } from '../config/env.js';
  */
 export function redactLlmSecrets(text, secrets = []) {
   let out = String(text ?? '');
-  out = out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
+  out = out.replace(/Bearer(?:\s+|%20)+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
+  out = out.replace(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED_JWT]');
   out = out.replace(/\bgsk_[A-Za-z0-9_-]+/g, 'gsk_[REDACTED]');
+  out = out.replace(/\bsk_(?:test|live)_[A-Za-z0-9_-]+/g, 'sk_[REDACTED]');
   for (const s of secrets) {
     if (typeof s === 'string' && s.length >= 6) {
       out = out.split(s).join('[REDACTED]');
@@ -90,10 +92,13 @@ function sleepWithAbort(ms, signal) {
  * @param {Map<number, { id: string, type: string, function: { name: string, arguments: string } }>} acc
  * @param {Array<any>} deltas
  */
+const MAX_TOOL_CALLS_PER_ROUND = 8;
+
 function mergeToolCallDeltas(acc, deltas) {
   if (!Array.isArray(deltas)) return;
   for (const delta of deltas) {
-    const idx = typeof delta.index === 'number' ? delta.index : 0;
+    const idx = typeof delta.index === 'number' && Number.isInteger(delta.index) ? delta.index : -1;
+    if (idx < 0 || idx >= MAX_TOOL_CALLS_PER_ROUND) continue;
     let entry = acc.get(idx);
     if (!entry) {
       entry = {
@@ -103,11 +108,13 @@ function mergeToolCallDeltas(acc, deltas) {
       };
       acc.set(idx, entry);
     }
-    if (delta.id) entry.id = delta.id;
+    if (delta.id) entry.id = String(delta.id).slice(0, 128);
     if (delta.type) entry.type = delta.type;
-    if (delta.function?.name) entry.function.name += delta.function.name;
-    if (typeof delta.function?.arguments === 'string') {
-      entry.function.arguments += delta.function.arguments;
+    if (delta.function?.name && entry.function.name.length < 128) {
+      entry.function.name += String(delta.function.name).slice(0, 128 - entry.function.name.length);
+    }
+    if (typeof delta.function?.arguments === 'string' && entry.function.arguments.length < 16_384) {
+      entry.function.arguments += delta.function.arguments.slice(0, 16_384 - entry.function.arguments.length);
     }
   }
 }
@@ -183,6 +190,7 @@ export function createLlmClient(options = {}) {
     sdkClient = new OpenAI({
       apiKey,
       baseURL,
+      timeout: 45_000,
       maxRetries: 0, // handled explicitly below so retry-after & fallback stay deterministic
     });
     return sdkClient;

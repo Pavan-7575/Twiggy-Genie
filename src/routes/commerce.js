@@ -91,10 +91,10 @@ export function createCommerceRouter(deps = {}) {
       const result = await services.searchRestaurants(
         {
           user: req.auth.user,
-          query: typeof q.query === 'string' ? q.query : undefined,
-          cuisine: typeof q.cuisine === 'string' ? q.cuisine : undefined,
-          city: typeof q.city === 'string' ? q.city : undefined,
-          maxPrice: parseOptionalNumber(q.maxPrice ?? q.max_price, 'maxPrice', { min: 1 }),
+          query: typeof q.query === 'string' ? q.query.slice(0, 128) : undefined,
+          cuisine: typeof q.cuisine === 'string' ? q.cuisine.slice(0, 64) : undefined,
+          city: typeof q.city === 'string' ? q.city.slice(0, 64) : undefined,
+          maxPrice: parseOptionalNumber(q.maxPrice ?? q.max_price, 'maxPrice', { min: 1, max: 1_000_000 }),
           minRating: parseOptionalNumber(q.minRating ?? q.min_rating, 'minRating', { min: 0, max: 5 }),
           maxEta: parseOptionalNumber(q.maxEta ?? q.max_eta, 'maxEta', { integer: true, min: 1, max: 300 }),
           minSpiceLevel: parseOptionalNumber(q.minSpiceLevel ?? q.min_spice_level, 'minSpiceLevel', { integer: true, min: 0, max: 5 }),
@@ -112,11 +112,15 @@ export function createCommerceRouter(deps = {}) {
     requireAuth,
     asyncHandler(async (req, res) => {
       const q = req.query;
+      const restaurantId = String(req.params.id ?? '').trim();
+      if (!restaurantId || restaurantId.length > 64) {
+        throw new AppError(400, 'INVALID_RESTAURANT_ID', 'Invalid restaurant ID.');
+      }
       const result = await services.getRestaurantMenu(
         {
           user: req.auth.user,
-          restaurantId: req.params.id,
-          maxPrice: parseOptionalNumber(q.maxPrice ?? q.max_price, 'maxPrice', { min: 1 }),
+          restaurantId,
+          maxPrice: parseOptionalNumber(q.maxPrice ?? q.max_price, 'maxPrice', { min: 1, max: 1_000_000 }),
           minSpiceLevel: parseOptionalNumber(q.minSpiceLevel ?? q.min_spice_level, 'minSpiceLevel', { integer: true, min: 0, max: 5 }),
           maxSpiceLevel: parseOptionalNumber(q.maxSpiceLevel ?? q.max_spice_level, 'maxSpiceLevel', { integer: true, min: 0, max: 5 }),
           includeBlocked: parseOptionalBoolean(q.includeBlocked ?? q.include_blocked),

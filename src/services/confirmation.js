@@ -46,8 +46,20 @@ export async function previewOrder(params, deps = {}) {
   return prisma.$transaction(async (tx) => {
     const activeUser =
       (await tx.user?.findUnique?.({ where: { id: user.id } })) ?? user;
-    const cart = await getOrCreateCart(tx, activeUser.id);
-    await lockCartRow(tx, cart.id, deps);
+    const stubCart = await getOrCreateCart(tx, activeUser.id);
+    await lockCartRow(tx, stubCart.id, deps);
+    // Re-read cart state AFTER holding the FOR UPDATE row lock (prevents stale preview hash).
+    const cart =
+      (await tx.cart.findUnique({
+        where: { id: stubCart.id },
+        include: {
+          restaurant: true,
+          items: {
+            include: { dish: { include: { restaurant: true } } },
+            orderBy: { dishId: 'asc' },
+          },
+        },
+      })) ?? stubCart;
 
     const items = Array.isArray(cart.items) ? cart.items : [];
     if (items.length === 0) {

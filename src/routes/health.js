@@ -10,6 +10,13 @@ import { checkDatabaseReady } from '../db/client.js';
 export function createHealthRouter(deps = {}) {
   const router = Router();
   const dbProbe = deps.checkDatabaseReady ?? checkDatabaseReady;
+  const readyHandlers = [];
+  if (deps.readyRateLimiter) {
+    readyHandlers.push(deps.readyRateLimiter);
+  }
+
+  let cachedReady = null;
+  let cachedAt = 0;
 
   router.get('/health', (_req, res) => {
     res.status(200).json({
@@ -18,18 +25,18 @@ export function createHealthRouter(deps = {}) {
     });
   });
 
-  router.get('/ready', async (_req, res) => {
-    const result = await dbProbe(deps);
-    if (result?.ready) {
-      return res.status(200).json({
-        status: 'ok',
-        db: 'connected',
-      });
+  router.get('/ready', ...readyHandlers, async (_req, res) => {
+    const now = Date.now();
+    if (cachedReady && now - cachedAt < 3000) {
+      return res.status(cachedReady.ready ? 200 : 503).json(cachedReady.body);
     }
-    return res.status(503).json({
-      status: 'error',
-      db: 'unavailable',
-    });
+    const result = await dbProbe(deps);
+    const body = result?.ready
+      ? { status: 'ok', db: 'connected' }
+      : { status: 'error', db: 'unavailable' };
+    cachedReady = { ready: Boolean(result?.ready), body };
+    cachedAt = now;
+    return res.status(cachedReady.ready ? 200 : 503).json(body);
   });
 
   return router;

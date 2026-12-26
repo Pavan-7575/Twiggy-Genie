@@ -293,11 +293,22 @@ export function isValidClerkPublishableKey(key) {
 
 export function stripTextForSpeech(raw) {
   if (!raw || typeof raw !== 'string') return '';
-  return raw
-    .replace(/<untrusted_catalog_data>[\s\S]*?<\/untrusted_catalog_data>/gi, ' catalog description omitted ')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+  let text = raw;
+  // Single-pass removal of closed or unclosed <untrusted_catalog_data> sections.
+  while (true) {
+    const start = text.toLowerCase().indexOf('<untrusted_catalog_data>');
+    if (start === -1) break;
+    const end = text.toLowerCase().indexOf('</untrusted_catalog_data>', start);
+    if (end === -1) {
+      text = `${text.slice(0, start)} catalog description omitted `;
+      break;
+    }
+    text = `${text.slice(0, start)} catalog description omitted ${text.slice(end + '</untrusted_catalog_data>'.length)}`;
+  }
+  return text
+    .replace(/```[\s\S]{0,4000}?```/g, ' ')
+    .replace(/`([^`]{0,300})`/g, '$1')
+    .replace(/\[([^\]]{0,200})\]\([^)]{0,1000}\)/g, '$1')
     .replace(/[*_~>#]+/g, ' ')
     .replace(/\b[RD]\d{3,5}\b/g, ' ')
     .replace(/[₹]/g, 'rupees ')

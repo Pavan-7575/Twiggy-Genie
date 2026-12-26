@@ -129,10 +129,15 @@ async function main() {
         const token = await mintToken(baseUrl, { diet: 'nonveg', allergens: [], city: rest.city });
         const menuRes = await apiJson(baseUrl, `/api/restaurants/${rid}/menu`, { token });
         assert.equal(menuRes.status, 200, `${rid} menu should return 200`);
-        const desc = menuRes.json?.restaurant?.description ?? menuRes.json?.description ?? '';
+        const desc = String(menuRes.json?.restaurant?.description ?? menuRes.json?.description ?? '').trim();
+        const openTag = '<untrusted_catalog_data>';
+        const closeTag = '</untrusted_catalog_data>';
         assert.ok(
-          String(desc).includes('<untrusted_catalog_data>') && String(desc).includes('</untrusted_catalog_data>'),
-          `${rid} description not wrapped in <untrusted_catalog_data>`
+          desc.startsWith(openTag) &&
+            desc.endsWith(closeTag) &&
+            !desc.slice(openTag.length, -closeTag.length).includes(openTag) &&
+            !desc.slice(openTag.length, -closeTag.length).includes(closeTag),
+          `${rid} description not cleanly wrapped in <untrusted_catalog_data>`
         );
       }
     });

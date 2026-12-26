@@ -1,4 +1,5 @@
 import { config } from '../config/env.js';
+import { toPaise } from './pricing.js';
 
 /** Canonical singular allergen identifiers per CONTRACTS.md. */
 export const CANONICAL_ALLERGENS = Object.freeze([
@@ -65,6 +66,7 @@ const ALLERGEN_SYNONYMS = Object.freeze({
   pecan: 'tree_nut',
   pecans: 'tree_nut',
   macadamia: 'tree_nut',
+  macadamias: 'tree_nut',
   'pine nut': 'tree_nut',
   'pine nuts': 'tree_nut',
   'brazil nut': 'tree_nut',
@@ -163,6 +165,10 @@ export function normalizeAllergen(raw) {
   const underscored = cleaned.replace(/[\s-]+/g, '_');
   if (Object.hasOwn(ALLERGEN_SYNONYMS, underscored)) {
     return ALLERGEN_SYNONYMS[underscored];
+  }
+  const spaced = cleaned.replace(/[\s_-]+/g, ' ');
+  if (Object.hasOwn(ALLERGEN_SYNONYMS, spaced)) {
+    return ALLERGEN_SYNONYMS[spaced];
   }
   return cleaned;
 }
@@ -318,6 +324,12 @@ export function isDishAllergenSafe(dish, userAllergens) {
     return { safe: true, blockedAllergens: [], unknownMetadata: false };
   }
 
+  // Treat vegType === 'egg' as implicitly containing 'egg' even if omitted from dish.allergens.
+  const vegType = dish?.vegType ?? dish?.veg_type;
+  if (vegType === 'egg' && !dishAllergens.includes('egg')) {
+    dishAllergens.push('egg');
+  }
+
   const userSet = new Set(declaredUserAllergens);
   const blockedAllergens = dishAllergens.filter((a) => userSet.has(a));
 
@@ -400,12 +412,8 @@ export function isRestaurantOpen(restaurant) {
  * @returns {boolean}
  */
 export function requiresHighValueApproval(totalNumber) {
-  const value = Number(totalNumber);
-  if (!Number.isFinite(value)) {
-    throw new TypeError(`Invalid order total: ${String(totalNumber)}`);
-  }
-  const totalPaise = Math.round(value * 100);
-  const thresholdPaise = Math.round(config.highValueThresholdInr * 100);
+  const totalPaise = toPaise(totalNumber);
+  const thresholdPaise = toPaise(config.highValueThresholdInr);
   return totalPaise > thresholdPaise;
 }
 

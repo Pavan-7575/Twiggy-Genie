@@ -1,5 +1,5 @@
 import { config } from '../config/env.js';
-import { getPrisma } from '../db/client.js';
+import { TX_OPTIONS, getPrisma } from '../db/client.js';
 
 /**
  * Ordered progression of non-cancelled order lifecycle statuses.
@@ -177,101 +177,111 @@ export async function syncOrderLifecycle(orderId, deps = {}) {
   const prisma = deps.prisma ?? getPrisma();
   const now = deps.now ? new Date(deps.now) : new Date();
 
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      restaurant: true,
-      items: true,
-      events: {
-        orderBy: { occurredAt: 'asc' },
-      },
-    },
-  });
-
-  if (!order) {
-    return null;
-  }
-
-  if (order.status === 'CANCELLED') {
-    return {
-      order,
-      events: [...(order.events ?? [])].sort(
-        (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime(),
-      ),
-      lifecycle: {
-        status: 'CANCELLED',
-        elapsedSeconds: Math.max(
-          0,
-          Math.floor((now.getTime() - new Date(order.placedAt).getTime()) / 1000),
-        ),
-        reachedStatuses: [],
-        nextStatus: null,
-        nextTransitionAt: null,
-        secondsUntilNext: null,
-        schedule: getLifecycleSchedule(deps.schedule),
-      },
-    };
-  }
-
-  const lifecycle = computeLifecycleState(order.placedAt, now, deps.schedule);
-  await insertMissingOrderEvents(
-    prisma,
-    order.id,
-    order.events ?? [],
-    lifecycle.reachedStatuses,
-  );
-
-  let effectiveStatus = order.status;
-  if (compareLifecycleRank(lifecycle.status, order.status) > 0) {
-    // Guard against concurrent cancellation overwriting CANCELLED status.
-    if (typeof prisma.order.updateMany === 'function') {
-      const updated = await prisma.order.updateMany({
-        where: {
-          id: order.id,
-          status: order.status,
-        },
-        data: { status: lifecycle.status },
-      });
-      if (updated.count === 1) {
-        effectiveStatus = lifecycle.status;
-      }
-    } else {
-      const updatedOrder = await prisma.order.update({
-        where: { id: order.id },
-        data: { status: lifecycle.status },
-      });
-      effectiveStatus = updatedOrder.status;
+  const runSync = async (tx) => {
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
     }
-  }
 
-  const refreshed = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      restaurant: true,
-      items: true,
-      events: {
-        orderBy: { occurredAt: 'asc' },
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: {
+        restaurant: true,
+        items: true,
+        events: {
+          orderBy: { occurredAt: 'asc' },
+        },
       },
-    },
-  });
+    });
 
-  const finalOrder = refreshed ?? { ...order, status: effectiveStatus };
-  const sortedEvents = [...(finalOrder.events ?? [])].sort(
-    (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime(),
-  );
+    if (!order) {
+      return null;
+    }
 
-  return {
-    order: finalOrder,
-    events: sortedEvents,
-    lifecycle:
-      finalOrder.status === 'CANCELLED'
-        ? {
-            ...lifecycle,
-            status: 'CANCELLED',
-            nextStatus: null,
-            nextTransitionAt: null,
-            secondsUntilNext: null,
-          }
-        : lifecycle,
+    if (order.status === 'CANCELLED') {
+      return {
+        order,
+        events: [...(order.events ?? [])].sort(
+          (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime(),
+        ),
+        lifecycle: {
+          status: 'CANCELLED',
+          elapsedSeconds: Math.max(
+            0,
+            Math.floor((now.getTime() - new Date(order.placedAt).getTime()) / 1000),
+          ),
+          reachedStatuses: [],
+          nextStatus: null,
+          nextTransitionAt: null,
+          secondsUntilNext: null,
+          schedule: getLifecycleSchedule(deps.schedule),
+        },
+      };
+    }
+
+    const lifecycle = computeLifecycleState(order.placedAt, now, deps.schedule);
+    await insertMissingOrderEvents(
+      tx,
+      order.id,
+      order.events ?? [],
+      lifecycle.reachedStatuses,
+    );
+
+    let effectiveStatus = order.status;
+    if (compareLifecycleRank(lifecycle.status, order.status) > 0) {
+      // Guard against concurrent cancellation overwriting CANCELLED status.
+      if (typeof tx.order.updateMany === 'function') {
+        const updated = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: order.status,
+          },
+          data: { status: lifecycle.status },
+        });
+        if (updated.count === 1) {
+          effectiveStatus = lifecycle.status;
+        }
+      } else {
+        const updatedOrder = await tx.order.update({
+          where: { id: order.id },
+          data: { status: lifecycle.status },
+        });
+        effectiveStatus = updatedOrder.status;
+      }
+    }
+
+    const refreshed = await tx.order.findUnique({
+      where: { id: orderId },
+      include: {
+        restaurant: true,
+        items: true,
+        events: {
+          orderBy: { occurredAt: 'asc' },
+        },
+      },
+    });
+
+    const finalOrder = refreshed ?? { ...order, status: effectiveStatus };
+    const sortedEvents = [...(finalOrder.events ?? [])].sort(
+      (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime(),
+    );
+
+    return {
+      order: finalOrder,
+      events: sortedEvents,
+      lifecycle:
+        finalOrder.status === 'CANCELLED'
+          ? {
+              ...lifecycle,
+              status: 'CANCELLED',
+              nextStatus: null,
+              nextTransitionAt: null,
+              secondsUntilNext: null,
+            }
+          : lifecycle,
+    };
   };
+
+  return typeof prisma.$transaction === 'function'
+    ? prisma.$transaction(runSync, TX_OPTIONS)
+    : runSync(prisma);
 }

@@ -31,7 +31,7 @@ import { logger } from './utils/logger.js';
 export function createApp(deps = {}) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.trustProxy);
 
   const corsOrigins = deps.corsOrigins ?? config.corsOrigins;
   const limiters = deps.rateLimiters ?? createRateLimiters(deps.rateLimitOverrides);
@@ -45,7 +45,7 @@ export function createApp(deps = {}) {
     cors({
       origin(origin, callback) {
         if (!origin) return callback(null, true);
-        if (corsOrigins.includes('*') || corsOrigins.includes(origin)) {
+        if (corsOrigins.includes(origin)) {
           return callback(null, true);
         }
         return callback(null, false);
@@ -71,7 +71,7 @@ export function createApp(deps = {}) {
   );
 
   // Public health & readiness probes (GET /health performs ZERO DB queries)
-  app.use(createHealthRouter(deps));
+  app.use(createHealthRouter({ ...deps, readyRateLimiter: limiters.apiRateLimiter }));
 
   // Public isolated evaluation token issuer (generous rate limit, zero Clerk middleware)
   app.use('/api/eval/token', limiters.evalTokenRateLimiter);
@@ -102,6 +102,7 @@ export function createApp(deps = {}) {
     '/api/chat',
     createChatRouter({
       ...deps,
+      apiRateLimiter: deps.apiRateLimiter ?? limiters.apiRateLimiter,
       chatRateLimiter: deps.chatRateLimiter ?? limiters.chatRateLimiter,
     })
   );

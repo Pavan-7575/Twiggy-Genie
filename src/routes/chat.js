@@ -2,11 +2,13 @@ import { clerkClient as defaultClerkClient } from '@clerk/express';
 import express from 'express';
 import { z } from 'zod';
 import { runChatTurn } from '../agent/chat-service.js';
+import { config } from '../config/env.js';
 import { getPrisma } from '../db/client.js';
 import { createRequireAuth } from '../middleware/auth.js';
-import { AppError, asyncHandler } from '../middleware/error.js';
+import { AppError, asyncHandler, sanitizeMessage } from '../middleware/error.js';
 import { chatRateLimiter } from '../middleware/rate-limit.js';
 import { signInternalClerkToken } from '../services/clerk-profile.js';
+import { logger } from '../utils/logger.js';
 
 const chatBodySchema = z
   .object({
@@ -43,10 +45,14 @@ export function createChatRouter(deps = {}) {
   const router = express.Router();
   const authMiddleware = deps.requireAuth ?? createRequireAuth(deps);
   const limiter = deps.chatRateLimiter ?? chatRateLimiter;
+  const historyHandlers = [authMiddleware];
+  if (deps.apiRateLimiter) {
+    historyHandlers.push(deps.apiRateLimiter);
+  }
 
   router.get(
     '/history',
-    authMiddleware,
+    ...historyHandlers,
     asyncHandler(async (req, res) => {
       const limitRaw = Number.parseInt(String(req.query.limit ?? '40'), 10);
       const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 40;
@@ -72,7 +78,7 @@ export function createChatRouter(deps = {}) {
 
   router.delete(
     '/history',
-    authMiddleware,
+    ...historyHandlers,
     asyncHandler(async (req, res) => {
       const prisma = deps.prisma ?? getPrisma();
       const result = await prisma.chatMessage.deleteMany({
@@ -199,10 +205,16 @@ export function createChatRouter(deps = {}) {
         );
       } catch (err) {
         if (!abortController.signal.aborted) {
+          logger.error(
+            { err: sanitizeMessage(err?.message ?? 'Streaming error'), userId: req.auth.userId },
+            'Unhandled chat SSE error'
+          );
           safeWrite(
             formatSseEvent('error', {
               code: 'CHAT_STREAM_ERROR',
-              message: err?.message ?? 'Streaming error',
+              message: config.isProduction
+                ? 'An error occurred while generating the response.'
+                : sanitizeMessage(err?.message ?? 'Streaming error'),
             })
           );
         }

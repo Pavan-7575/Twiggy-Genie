@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import { assertServerEnv, config } from './config/env.js';
 import { disconnectPrisma } from './db/client.js';
+import { sanitizeMessage } from './middleware/error.js';
 import { logger } from './utils/logger.js';
 
 function start() {
@@ -55,15 +56,19 @@ function start() {
     logger.error(
       {
         errName: reason?.name || 'UnhandledRejection',
-        errMessage: reason instanceof Error ? reason.message : String(reason),
-        stack: reason instanceof Error ? reason.stack : undefined,
+        errMessage: sanitizeMessage(reason instanceof Error ? reason.message : String(reason)),
+        stack: reason instanceof Error && !config.isProduction ? sanitizeMessage(reason.stack) : undefined,
       },
       'Unhandled promise rejection'
     );
   });
   process.on('uncaughtException', (err) => {
     logger.fatal(
-      { errName: err?.name, errMessage: err?.message, stack: err?.stack },
+      {
+        errName: err?.name,
+        errMessage: sanitizeMessage(err?.message),
+        stack: !config.isProduction && err?.stack ? sanitizeMessage(err.stack) : undefined,
+      },
       'Uncaught exception — shutting down'
     );
     shutdown('uncaughtException');

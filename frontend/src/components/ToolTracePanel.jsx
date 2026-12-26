@@ -51,6 +51,16 @@ function toDisplayText(value, fallback = 'Completed.') {
   return fallback;
 }
 
+function resultContainsUntrustedTag(result) {
+  if (!result) return false;
+  if (typeof result === 'string') return /untrusted_catalog_data/i.test(result);
+  try {
+    return /untrusted_catalog_data/i.test(JSON.stringify(result));
+  } catch {
+    return false;
+  }
+}
+
 function summarizeResult(trace) {
   if (trace.status === 'running') return 'Executing over MCP Streamable HTTP…';
   if (typeof trace.summary === 'string' && trace.summary.trim()) return trace.summary;
@@ -172,10 +182,7 @@ export function ToolTracePanel({
               const hasUntrusted =
                 UNTRUSTED_TOOLS.has(trace.name) ||
                 trace.untrustedData ||
-                (typeof trace.result === 'string' &&
-                  /untrusted_catalog_data/i.test(trace.result)) ||
-                (trace.result &&
-                  /untrusted_catalog_data/i.test(JSON.stringify(trace.result)));
+                resultContainsUntrustedTag(trace.result);
 
               return (
                 <div

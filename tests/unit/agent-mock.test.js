@@ -53,6 +53,7 @@ describe('Orchestrator guards', () => {
     const hvHistoryNoPrompt = [
       {
         role: 'tool',
+        trustedForApproval: true,
         toolTraces: [
           {
             name: 'preview_order',
@@ -61,7 +62,7 @@ describe('Orchestrator guards', () => {
           },
         ],
       },
-      { role: 'assistant', content: 'Here is your preview for ₹2450.' },
+      { role: 'assistant', trustedForApproval: true, content: 'Here is your preview for ₹2450.' },
     ];
     const blocked = evaluatePlaceOrderGuard({
       userMessage: 'yes',
@@ -75,6 +76,7 @@ describe('Orchestrator guards', () => {
       ...hvHistoryNoPrompt,
       {
         role: 'assistant',
+        trustedForApproval: true,
         content: 'Warning: this order is above ₹2,000 and requires a second separate confirmation. Please confirm ₹2450.',
       },
     ];
@@ -393,11 +395,12 @@ describe('runChatTurn end-to-end mocked flows', () => {
         history: [
           {
             role: 'tool',
+            trustedForApproval: true,
             toolTraces: [
               { name: 'preview_order', ok: true, data: { confirmationId: 'conf-1', total: 409, requiresHighValueApproval: false } },
             ],
           },
-          { role: 'assistant', content: 'Preview ready: ₹409. Confirmation ID conf-1. Reply yes to confirm.' },
+          { role: 'assistant', trustedForApproval: true, content: 'Preview ready: ₹409. Confirmation ID conf-1. Reply yes to confirm.' },
         ],
         onEvent: (ev, data) => events.push({ ev, data }),
       },

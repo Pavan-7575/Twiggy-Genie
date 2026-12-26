@@ -241,10 +241,25 @@ export async function placeOrder(params, deps = {}) {
         return formatOrder(priorOrder, lifecycle, true);
       }
 
-      // Lock confirmation row first so concurrent requests serialize cleanly.
+      // Peek ownership + cartId before locking so we ALWAYS lock in canonical
+      // order (carts -> order_confirmations), eliminating AB-BA deadlocks and
+      // avoiding locking another user's row.
+      const peek = await tx.orderConfirmation.findUnique({
+        where: { id: rawConfirmationId },
+      });
+
+      if (!peek || peek.userId !== user.id) {
+        throw new AppError(
+          404,
+          'CONFIRMATION_NOT_FOUND',
+          'Order confirmation was not found.',
+        );
+      }
+
+      await lockCartRow(tx, peek.cartId, deps);
       await lockConfirmationRow(tx, rawConfirmationId, deps);
 
-      // Re-check replay after lock in case a parallel identical request committed while waiting.
+      // Re-check replay after locks in case a parallel identical request committed while waiting.
       const replayAfterLock = await findReplayOrder(tx);
       if (replayAfterLock) {
         const lifecycle = computeLifecycleState(replayAfterLock.placedAt, now, deps.schedule);
@@ -295,9 +310,6 @@ export async function placeOrder(params, deps = {}) {
           'This order confirmation is no longer valid.',
         );
       }
-
-      // Lock the cart row next (consistent lock ordering: confirmation -> cart).
-      await lockCartRow(tx, confirmation.cartId, deps);
 
       const cart = await tx.cart.findUnique({
         where: { id: confirmation.cartId },

@@ -111,6 +111,8 @@ export default function App() {
   const chatAbortRef = useRef(null);
   const orderStreamCleanupRef = useRef(new Map());
   const toastTimerRef = useRef(null);
+  const workspaceRetryTimerRef = useRef(null);
+  const sessionGenRef = useRef(0);
   const loadedSessionKeyRef = useRef(null);
   const streamingRef = useRef(false);
   streamingRef.current = streaming;
@@ -133,6 +135,11 @@ export default function App() {
   }, []);
 
   const resetLocalState = useCallback(() => {
+    sessionGenRef.current += 1;
+    if (workspaceRetryTimerRef.current) {
+      clearTimeout(workspaceRetryTimerRef.current);
+      workspaceRetryTimerRef.current = null;
+    }
     chatAbortRef.current?.abort();
     stopAllOrderStreams();
     setProfile(null);
@@ -197,7 +204,9 @@ export default function App() {
         onStatus: (payload) => {
           const updated = upsertOrder(payload);
           if (updated && (updated.status === 'DELIVERED' || updated.status === 'CANCELLED')) {
+            const cleanup = orderStreamCleanupRef.current.get(orderId);
             orderStreamCleanupRef.current.delete(orderId);
+            cleanup?.();
           }
         },
       });
@@ -212,6 +221,7 @@ export default function App() {
 
   const loadWorkspaceData = useCallback(async (attempt = 0) => {
     if (!isAuthenticated) return;
+    const gen = sessionGenRef.current;
     const tokenOpts = attempt > 0 && authMode === 'clerk' ? { skipCache: true } : undefined;
     const scopedGetToken = tokenOpts ? (opts) => getToken(opts ?? tokenOpts) : getToken;
 
@@ -226,6 +236,8 @@ export default function App() {
           getSuggestions(scopedGetToken),
         ]);
 
+      if (gen !== sessionGenRef.current) return;
+
       if (profRes.status === 'rejected') {
         const status = profRes.reason?.status;
         if (status === 401 && authMode === 'eval') {
@@ -235,10 +247,13 @@ export default function App() {
           return;
         }
         // Retry transient startup/network/401-refresh hiccups so recommendations & profile load cleanly.
-        if (attempt < 3) {
+        const isRetryable = !status || status >= 500 || status === 401;
+        if (isRetryable && attempt < 3) {
           const delayMs = 1000 * Math.pow(2, attempt);
-          setTimeout(() => {
-            loadWorkspaceData(attempt + 1);
+          if (workspaceRetryTimerRef.current) clearTimeout(workspaceRetryTimerRef.current);
+          workspaceRetryTimerRef.current = setTimeout(() => {
+            workspaceRetryTimerRef.current = null;
+            if (gen === sessionGenRef.current) loadWorkspaceData(attempt + 1);
           }, delayMs);
           return;
         }
@@ -283,10 +298,13 @@ export default function App() {
       }
       setServerStatus('online');
     } catch (err) {
+      if (gen !== sessionGenRef.current) return;
       if (attempt < 3) {
         const delayMs = 1000 * Math.pow(2, attempt);
-        setTimeout(() => {
-          loadWorkspaceData(attempt + 1);
+        if (workspaceRetryTimerRef.current) clearTimeout(workspaceRetryTimerRef.current);
+        workspaceRetryTimerRef.current = setTimeout(() => {
+          workspaceRetryTimerRef.current = null;
+          if (gen === sessionGenRef.current) loadWorkspaceData(attempt + 1);
         }, delayMs);
         return;
       }
@@ -309,6 +327,7 @@ export default function App() {
 
   useEffect(() => {
     return () => {
+      if (workspaceRetryTimerRef.current) clearTimeout(workspaceRetryTimerRef.current);
       chatAbortRef.current?.abort();
       stopAllOrderStreams();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
