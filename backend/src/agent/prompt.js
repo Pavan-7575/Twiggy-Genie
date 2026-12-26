@@ -44,7 +44,7 @@ function formatUsuals(usuals) {
     .slice(0, 3)
     .map((u) => {
       const name = wrapUntrustedText(cleanCtx(u.dishName ?? u.dish_name ?? u.name ?? 'item', 60));
-      const id = cleanCtx(u.dishId ?? u.dish_id ?? '', 24);
+      const id = cleanCtx(u.dishId ?? u.dish_id ?? '', 64);
       const rest = wrapUntrustedText(cleanCtx(u.restaurantName ?? u.restaurant_name ?? '', 60));
       const count = Number(u.orderCount ?? u.order_count ?? u.count) || 0;
       return `${name}${id ? ` (${id})` : ''}${rest ? ` @ ${rest}` : ''}${count ? ` x${count}` : ''}`;
@@ -89,9 +89,9 @@ function formatCurrentCart(currentCart) {
   const items = Array.isArray(currentCart?.items) ? currentCart.items : [];
   if (items.length === 0) return 'empty';
   const restName = wrapUntrustedText(cleanCtx(currentCart?.restaurant?.name ?? currentCart?.restaurantName ?? '', 60));
-  const restId = cleanCtx(currentCart?.restaurant?.id ?? currentCart?.restaurantId ?? '', 24);
+  const restId = cleanCtx(currentCart?.restaurant?.id ?? currentCart?.restaurantId ?? '', 64);
   const parts = items.slice(0, 10).map((it) => {
-    const id = cleanCtx(it.dishId ?? it.dish_id ?? it.dish?.id ?? '', 24);
+    const id = cleanCtx(it.dishId ?? it.dish_id ?? it.dish?.id ?? '', 64);
     const name = wrapUntrustedText(cleanCtx(it.name ?? it.dish?.name ?? 'item', 60));
     const qty = Number(it.quantity) || 1;
     return `${name} (${id}) x${qty}`;

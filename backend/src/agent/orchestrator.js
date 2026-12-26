@@ -93,7 +93,22 @@ const APPROVAL_DISQUALIFIERS_RE =
   /\b(no|not|dont|don't|do not|cannot|can't|never|won't|wouldn't|shouldn't|wait|hold on|stop|cancel|change|swap|replace|remove|instead|actually|maybe|later|if|unless|but|except|only|add|extra|hmm|uh|um|err|nahi|nahin|nhi|mat|ruko|band|badlo|hata|agar|lekin|par|batao|dikhao|kitna|question|why|how|what|eta|price|cost|total|address|check)\b|(?:नहीं|मत|रुको|रद्द|कैंसल|बदलो|हटाओ|अगर|लेकिन|कितना|बताओ|दिखाओ)|[?？]/i;
 
 const HIGH_VALUE_CUE_RE =
-  /\b(2,?000|high[\s-]?value|second|confirm again|large order)\b|(?:₹|rs\.?|inr)\s*(?:[2-9][0-9,]{3,}|1[0-9,]{4,})|(?:दो\s*हजार|2\s*हजार)/i;
+  /\b(2,?000|high[\s-]?value|second|confirm again|large order)\b|(?:दो\s*हजार|2\s*हजार)/i;
+
+const AMOUNT_MENTION_RE = /(?:₹|rs\.?|inr)\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)/gi;
+
+function mentionsHighValueAmount(raw) {
+  if (HIGH_VALUE_CUE_RE.test(raw)) return true;
+  AMOUNT_MENTION_RE.lastIndex = 0;
+  let match;
+  while ((match = AMOUNT_MENTION_RE.exec(raw)) !== null) {
+    const numeric = Number(match[1].replace(/,/g, ''));
+    if (Number.isFinite(numeric) && numeric > 2000) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const VOICE_WEAK_TOKENS = new Set([
   'yes',
@@ -191,7 +206,7 @@ export function isExplicitAffirmativeApproval(text, options = {}) {
   if (!isMatch && /^(?:yes|confirm|confirmed|approve|approved|haan|haa|han)\b/i.test(normalized)) {
     if (
       /\b(?:place|order|confirm|confirmed|approve|approved|proceed|kar do|kardo)\b/i.test(normalized) ||
-      HIGH_VALUE_CUE_RE.test(raw)
+      mentionsHighValueAmount(raw)
     ) {
       isMatch = true;
     }
@@ -201,7 +216,7 @@ export function isExplicitAffirmativeApproval(text, options = {}) {
 
   if (options.requireHighValue) {
     // High-value (>₹2,000) ALWAYS requires a prior warning prompt OR explicit mention of the >₹2,000 total
-    return Boolean(options.hasPriorHighValuePrompt || HIGH_VALUE_CUE_RE.test(raw));
+    return Boolean(options.hasPriorHighValuePrompt || mentionsHighValueAmount(raw));
   }
 
   return true;

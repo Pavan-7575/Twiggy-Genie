@@ -102,7 +102,9 @@ export function SafeMarkdown({ text }) {
       const codeLines = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith('```')) {
-        codeLines.push(lines[i]);
+        codeLines.push(
+          lines[i].replace(/__TWIGGY_UNTRUSTED_(\d+)__/g, (_m, n) => untrustedChunks[Number(n)] ?? ''),
+        );
         i++;
       }
       i++; // skip closing fence

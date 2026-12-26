@@ -149,7 +149,7 @@ npm run eval -- --base-url=https://YOUR-BACKEND.onrender.com
 ## Deployment Notes (Render Free + Neon Free + Vercel)
 
 - **Frontend:** Deploy `frontend/` to Vercel with `VITE_API_BASE_URL` and `VITE_CLERK_PUBLISHABLE_KEY`.
-- **Backend:** Deploy repo root to Render Free (`npm run build` / `npx prisma generate`, start `npm start`, release `npm run db:migrate`).
+- **Backend:** Deploy `backend/` to Render Free (Root Directory: `backend`, build `npm ci && npx prisma generate`, start `npm start`, release `npm run db:migrate`).
 - **Keep-Alive (stay under Neon's 100 CU-hrs/mo through 31 Jan):** Point an external 10-minute uptime ping at **`GET /health`** (executes **zero DB queries**). Do **not** ping `GET /ready` on a cron — let Neon scale to zero when idle so it stays within its free monthly CU-hour cap.
 - **Google OAuth on Clerk Production:** Add your Vercel origin to *Authorized JavaScript origins* and paste Clerk's `Authorized Redirect URI` (`.../v1/oauth_callback`) into Google Cloud Console — never your Express backend URL.
 

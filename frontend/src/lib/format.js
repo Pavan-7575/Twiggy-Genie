@@ -294,19 +294,22 @@ export function isValidClerkPublishableKey(key) {
 export function stripTextForSpeech(raw) {
   if (!raw || typeof raw !== 'string') return '';
   let text = raw;
-  // Single-pass removal of closed or unclosed <untrusted_catalog_data> sections.
+  // Match case-insensitively on the original text so indices never drift on Unicode (e.g. 'İ').
   while (true) {
-    const start = text.toLowerCase().indexOf('<untrusted_catalog_data>');
-    if (start === -1) break;
-    const end = text.toLowerCase().indexOf('</untrusted_catalog_data>', start);
-    if (end === -1) {
+    const open = /<untrusted_catalog_data>/i.exec(text);
+    if (!open) break;
+    const start = open.index;
+    const bodyStart = start + open[0].length;
+    const close = /<\/untrusted_catalog_data>/i.exec(text.slice(bodyStart));
+    if (!close) {
       text = `${text.slice(0, start)} catalog description omitted `;
       break;
     }
-    text = `${text.slice(0, start)} catalog description omitted ${text.slice(end + '</untrusted_catalog_data>'.length)}`;
+    const end = bodyStart + close.index + close[0].length;
+    text = `${text.slice(0, start)} catalog description omitted ${text.slice(end)}`;
   }
   return text
-    .replace(/```[\s\S]{0,4000}?```/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]{0,300})`/g, '$1')
     .replace(/\[([^\]]{0,200})\]\([^)]{0,1000}\)/g, '$1')
     .replace(/[*_~>#]+/g, ' ')

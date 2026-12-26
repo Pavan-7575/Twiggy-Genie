@@ -14,7 +14,7 @@ import { config } from '../config/env.js';
  */
 export function redactLlmSecrets(text, secrets = []) {
   let out = String(text ?? '');
-  out = out.replace(/Bearer(?:\s+|%20)+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
+  out = out.replace(/Bearer(?:\s|%20)+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
   out = out.replace(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED_JWT]');
   out = out.replace(/\bgsk_[A-Za-z0-9_-]+/g, 'gsk_[REDACTED]');
   out = out.replace(/\bsk_(?:test|live)_[A-Za-z0-9_-]+/g, 'sk_[REDACTED]');

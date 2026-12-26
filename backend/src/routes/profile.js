@@ -133,7 +133,7 @@ export function createProfileRouter(deps = {}) {
         data.defaultBudget =
           parsed.data.defaultBudget === null
             ? null
-            : (toPaise(parsed.data.defaultBudget.toFixed(2)) / 100).toFixed(2);
+            : (toPaise(parsed.data.defaultBudget) / 100).toFixed(2);
       }
 
       const invalidatesConfirmation =

@@ -54,7 +54,7 @@ function formatZodIssues(issues) {
 export function sanitizeMessage(value) {
   const raw = typeof value === 'string' ? value : String(value ?? '');
   return raw
-    .replace(/Bearer(?:\s+|%20)+[A-Za-z0-9._\-~+/=]+/gi, 'Bearer [REDACTED]')
+    .replace(/Bearer(?:\s|%20)+[A-Za-z0-9._\-~+/=]+/gi, 'Bearer [REDACTED]')
     .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, 'postgresql://[REDACTED]')
     .replace(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED_JWT]')
     .replace(/gsk_[A-Za-z0-9_-]+/g, '[REDACTED]')

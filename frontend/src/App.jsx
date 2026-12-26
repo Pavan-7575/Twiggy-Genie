@@ -204,6 +204,7 @@ export default function App() {
         onStatus: (payload) => {
           const updated = upsertOrder(payload);
           if (updated && (updated.status === 'DELIVERED' || updated.status === 'CANCELLED')) {
+            setOrderStreamStates((prev) => ({ ...prev, [orderId]: 'complete' }));
             const cleanup = orderStreamCleanupRef.current.get(orderId);
             orderStreamCleanupRef.current.delete(orderId);
             cleanup?.();
