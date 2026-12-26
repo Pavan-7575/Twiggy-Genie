@@ -327,7 +327,7 @@ export function AuthGate({ onAuthenticated }) {
                         <button
                           key={opt.value}
                           type="button"
-                          className={`chip-toggle diet ${diet === opt.value ? 'selected' : ''}`}
+                          className={`chip-toggle diet diet-${opt.value} ${diet === opt.value ? 'selected' : ''}`}
                           aria-pressed={diet === opt.value}
                           onClick={() => setDiet(opt.value)}
                         >

@@ -211,7 +211,7 @@ export function OrderPreviewCard({
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div className="preview-actions">
         {isExpired ? (
           <button
             type="button"
@@ -226,7 +226,7 @@ export function OrderPreviewCard({
           <button
             type="button"
             className={`btn ${highValueSecondStep ? 'btn-success' : 'btn-primary'}`}
-            style={{ flex: 1 }}
+            style={{ flex: '1 1 200px', minWidth: 0, whiteSpace: 'normal', textAlign: 'center' }}
             onClick={handlePrimaryClick}
             disabled={busy || (needsHighValue && !highValueChecked)}
           >
