@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-India AI Open Round 2 — AI Engineer (Build): a production-deployed food-ordering Commerce API, authenticated **Streamable HTTP MCP server** (`/mcp`, exact **8 tools**), and **Genie**, an AI ordering assistant that calls those exact MCP tools with strict server-side dietary, allergen, budget, confirmation, and prompt-injection guardrails.
+India AI Open Round 2 — AI Engineer (Build): a food-ordering Commerce API, authenticated **Streamable HTTP MCP server** (`/mcp`, exact **8 tools**), and **Genie**, an AI ordering assistant that calls those exact MCP tools with strict server-side dietary, allergen, budget, confirmation, and prompt-injection guardrails.
 
 ---
 
@@ -8,16 +8,34 @@ India AI Open Round 2 — AI Engineer (Build): a production-deployed food-orderi
 
 | Component | URL | Notes |
 |---|---|---|
-| **Web App (Frontend — Vercel Hobby)** | https://twiggy-genie-opal-nu.vercel.app | React 19 + Vite, global CDN (never sleeps) |
-| **API Backend (Render Free)** | https://twiggy-genie-diso.onrender.com | Node.js ESM + Express 4 + Neon PostgreSQL |
+| **Web App (Frontend — Vercel)** | https://twiggy-genie-opal-nu.vercel.app | React 19 + Vite, global CDN |
+| **API Backend (Render)** | https://twiggy-genie-diso.onrender.com | Node.js ESM + Express 4 + Neon PostgreSQL |
 | **Remote MCP Endpoint** | `https://twiggy-genie-diso.onrender.com/mcp` | Stateless Streamable HTTP (`Bearer` auth, exact 8 tools) |
-| **Health Check (Keep-Alive)** | https://twiggy-genie-diso.onrender.com/health | **DB-free** (`200 { status: "ok" }`) — pinged by UptimeRobot |
-| **Readiness Check (DB)** | https://twiggy-genie-diso.onrender.com/ready | Queries Neon Postgres connectivity (`3s` cached) |
+| **Health Check** | https://twiggy-genie-diso.onrender.com/health | **DB-free** (`200 { status: "ok" }`) |
+| **Readiness Check (DB)** | https://twiggy-genie-diso.onrender.com/ready | Verifies Neon Postgres connectivity (`3s` cached) |
 | **GitHub Repository** | https://github.com/Pavan-7575/Twiggy-Genie | Clean `backend/` + `frontend/` structure |
 
 - **Architecture & Threat Model:** [ARCHITECTURE.md](./ARCHITECTURE.md)
 - **Verification, Security & Eval Report:** [EVAL_REPORT.md](./EVAL_REPORT.md)
 - **Frozen Module Contracts:** [CONTRACTS.md](./CONTRACTS.md)
+
+---
+
+## System Architecture
+
+![Twiggy Genie System Architecture](./.github/assets/system-architecture.jpg)
+
+---
+
+## How It Works (End-to-End Workflow)
+
+![Twiggy Genie End-to-End Ordering & Safety Workflow](./.github/assets/ordering-workflow.jpg)
+
+---
+
+## Authentication & Guardrails
+
+![Twiggy Genie Auth Isolation & Server-Side Guardrails](./.github/assets/auth-security-flow.jpg)
 
 ---
 
@@ -35,7 +53,9 @@ Twiggy-Genie/
 │   └── .env.example      # Backend environment variable template (placeholders only)
 ├── frontend/             # React 19 + Vite 6 SPA (Clerk Core 3, SSE chat, trace, cart, voice, live tracking)
 │   └── src/              # components/, hooks/, lib/, styles/
-├── .github/workflows/    # CI workflow running backend audit, Prisma validate & tests
+├── .github/
+│   ├── assets/           # Architecture, workflow, and security diagrams
+│   └── workflows/        # CI workflow running backend audit, Prisma validate & tests
 ├── ARCHITECTURE.md
 ├── CONTRACTS.md
 ├── EVAL_REPORT.md
@@ -60,7 +80,6 @@ Twiggy-Genie/
 | **Bonus:** Voice in/out | Live & Browser-Verified | Browser Web Speech API (`en-IN`/`hi-IN`), editable transcript, echo lockout, typed chat fallback |
 | **Bonus:** Hinglish | Live & Unit-Verified | Offline 2-stage Devanagari + Romanized Hinglish detector (`backend/src/agent/language.js`), canonical tool args |
 | **Bonus:** Time-of-day suggestions | Live & Browser-Verified | Pure IST clock meal slots (`backend/src/services/suggestions.js`), filtered per user by city/diet/allergens/open status & ranked by meal-slot match → order count → dish rating |
-| **Bonus:** Group orders (shared link) | Out of scope | Intentionally deferred to protect M1–M6 correctness |
 
 ---
 
@@ -79,7 +98,7 @@ All tools obtain user identity **exclusively** from the verified `Authorization:
 
 ---
 
-## Step-by-Step: Evaluation Token & MCP Inspector
+## Evaluation Token & MCP Inspector
 
 `POST /api/eval/token` creates a **brand-new isolated evaluation user** and empty cart on every call, returning `{ "token": "..." }` (HTTP 201):
 
@@ -99,7 +118,7 @@ Test directly in **MCP Inspector**:
 npx @modelcontextprotocol/inspector --server-url https://twiggy-genie-diso.onrender.com/mcp
 ```
 
-*(In incognito evaluation without signing up, open https://twiggy-genie-opal-nu.vercel.app/ and use **Try Instant Demo**, which calls `POST /api/eval/token` automatically.)*
+*(In incognito evaluation without signing up, open https://twiggy-genie-opal-nu.vercel.app/ and click **Try Instant Demo**, which calls `POST /api/eval/token` automatically.)*
 
 ---
 
@@ -166,55 +185,6 @@ npm --prefix frontend run dev
 
 ---
 
-## Step-by-Step: Production Deployment (Render + Vercel + Neon + UptimeRobot)
-
-### 1. Database — Neon PostgreSQL (Free)
-1. Create a Neon project and keep both the **pooled** (`DATABASE_URL`) and **direct/unpooled** (`DIRECT_URL`) connection strings.
-2. Run migrations (`npm run db:migrate`) and seed (`npm run db:seed`) from `backend/`.
-
-### 2. Backend — Render (Free Web Service)
-1. Connect GitHub repo `Pavan-7575/Twiggy-Genie` (branch `main`).
-2. Set **Root Directory** to `backend`.
-3. **Build Command:** `npm ci && npx prisma generate`
-4. **Start Command:** `npm start`
-5. Set these **Environment Variables** in Render (**do not** add `VITE_*` variables here):
-   - `NODE_ENV` = `production`
-   - `DATABASE_URL` = *(Neon pooled URL)*
-   - `DIRECT_URL` = *(Neon direct URL — optional if migrating locally only)*
-   - `CLERK_PUBLISHABLE_KEY` = `pk_...`
-   - `CLERK_SECRET_KEY` = `sk_...`
-   - `EVAL_TOKEN_SECRET` = *(random ≥ 32 chars)*
-   - `GROQ_API_KEY` = `gsk_...`
-   - `PUBLIC_MCP_URL` = `https://twiggy-genie-diso.onrender.com/mcp`
-   - `CORS_ORIGINS` = `https://twiggy-genie-opal-nu.vercel.app` *(exact origin, no `*`, no trailing `/`)*
-   - `CLERK_AUTHORIZED_PARTIES` = `https://twiggy-genie-opal-nu.vercel.app` *(exact origin, no `*`, no trailing `/`)*
-6. Deploy and confirm both endpoints return `ok`:
-   - `https://twiggy-genie-diso.onrender.com/health`
-   - `https://twiggy-genie-diso.onrender.com/ready`
-
-### 3. Frontend — Vercel (Hobby)
-1. Go to https://vercel.com/new and import `Pavan-7575/Twiggy-Genie`.
-2. Set **Root Directory** to **`frontend`**.
-3. Framework Preset auto-detects **Vite** (`npm run build`, output `dist`).
-4. Add **Environment Variables**:
-   - `VITE_API_BASE_URL` = `https://twiggy-genie-diso.onrender.com` *(no trailing `/`)*
-   - `VITE_CLERK_PUBLISHABLE_KEY` = *(same `pk_...` value as `CLERK_PUBLISHABLE_KEY`)*
-5. Click **Deploy** and copy the resulting Vercel URL into Render's `CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES` (comma-separate `http://localhost:5173` only if needed for local testing against prod).
-
-### 4. Keep-Alive — UptimeRobot (Free)
-Render Free sleeps after 15 minutes of inactivity. To keep the backend warm **without** burning Neon Free compute hours:
-1. Create a free **HTTP(s)** monitor at https://uptimerobot.com.
-2. Set **URL** to **`https://twiggy-genie-diso.onrender.com/health`** *(use Render's `/health` — NOT Vercel, and NOT `/ready`)*.
-3. Set **Monitoring Interval** to **5 minutes** (or 10 minutes).
-4. Enable email alerts.
-5. **No monitor is required for Vercel** — static CDN frontends never sleep.
-
-### 5. Clerk Production Notes
-- Current deployment uses Clerk Core 3 development keys (`pk_test_` / `sk_test_`), which work in incognito via email/OTP (or **Try Instant Demo** with zero signup).
-- When upgrading to a Clerk Production instance on a custom domain: configure DNS records, set your own Google OAuth Client ID/Secret with Clerk's `.../v1/oauth_callback` redirect URI, and update `CLERK_*` + `VITE_CLERK_PUBLISHABLE_KEY` across Render & Vercel.
-
----
-
 ## Test, Security & Evaluation Commands
 
 ```bash
@@ -250,7 +220,7 @@ npm --prefix backend run eval -- --base-url=https://twiggy-genie-diso.onrender.c
 | Live Groq `evals/run.mjs` — **6 Hinglish cases** *(23 Dec 2026)* | **`6/6` (`100.0%`)** — `0` safety violations |
 | Security Audit (`cloudflare/security-audit-skill`) | **PASS** — 4 parallel read-only audit units, all High/Medium/key Low findings remediated (`d0254d6`) |
 | CodeRabbit CLI Review (`77` files) | **PASS** — `0` critical, `1` major, `7` minor, `1` unverified — all `9` fixed (`557c821`) |
-| Live Browser QA (`1280×800` & `390×844`) | **PASS** — bugs caught (stale cart replay prompt rule, cart preview clipping, diet color semantics, suggestion scroll buttons) fixed in `c10e5f2` |
+| Live Browser QA (`1280×800` & `390×844`) | **PASS** — verified live with fixes pushed in `c10e5f2` |
 
 ---
 
@@ -259,23 +229,3 @@ npm --prefix backend run eval -- --base-url=https://twiggy-genie-diso.onrender.c
 - `SpeechSynthesis` works across modern desktop and mobile browsers.
 - `SpeechRecognition` is feature-detected (`window.SpeechRecognition || window.webkitSpeechRecognition`) — best in Chrome/Edge/Safari; Firefox/incognito restrictions degrade gracefully to typed chat.
 - Voice transcripts populate the editable composer only and **never** auto-place orders.
-
----
-
-## Known Limitations
-
-- Dataset contains no ingredient lists, stock flags, or kitchen cross-contamination metadata; allergen filtering relies strictly on dataset tags (`peanut`, `tree_nut`, `gluten`, `soy`, `dairy`, `egg`, `shellfish`).
-- External MCP clients can send `confirm_high_value: true` programmatically; HTTP alone cannot cryptographically prove a human clicked a UI button without an out-of-band approval channel.
-- Clerk currently runs on development keys (`pk_test_` / `sk_test_`) because Clerk Production requires a custom owned domain; Google OAuth in dev can encounter Clerk Protect checks under VPN/WARP IPs, whereas Email OTP and **Try Instant Demo** work cleanly in incognito.
-- Dataset gaps (expected): Bengaluru, Pune, and Delhi have 0 biryani dishes; Hyderabad has 0 egg fried rice / Chinese dishes; 0/375 Chinese dishes are soy-free.
-
----
-
-## Credits & AI Usage Log
-
-| Tool / Resource | How Used |
-|---|---|
-| Antigravity (multi-agent workflow) | Plan & dataset audit, Context7 official docs checks (Clerk Core 3, Prisma 7, MCP SDK v1.32, OpenAI/Groq), backend/MCP/agent/frontend/tests/evals implementation, security hardening, and live QA |
-| [`heydamir/unslop`](https://github.com/heydamir/unslop) (CC BY 4.0) | UI visual refinement pass — calm paper-and-ink palette, refined typography, nested radii, quiet meta tags |
-| [`cloudflare/security-audit-skill`](https://github.com/cloudflare/security-audit-skill) | 4-unit parallel security audit guiding remediation commit `d0254d6` |
-| CodeRabbit CLI | Automated 77-file code review guiding fixes in commit `557c821` |

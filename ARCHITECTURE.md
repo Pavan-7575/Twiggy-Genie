@@ -1,45 +1,25 @@
 # Twiggy Genie — Architecture
 
 India AI Open Round 2 — AI Engineer (Build).  
-Three-component production system backed by **Neon PostgreSQL (Prisma 7)**, **Express 4 + MCP SDK v1 (`/mcp`)**, **Groq-powered Genie agent**, and **React 19 + Vite 6**.
+Three-component system backed by **Neon PostgreSQL (Prisma 7)**, **Express 4 + MCP SDK v1 (`/mcp`)**, **Groq-powered Genie agent**, and **React 19 + Vite 6**.
 
 - **Live Frontend (Vercel):** https://twiggy-genie-opal-nu.vercel.app
-- **Live Backend (Render Free):** https://twiggy-genie-diso.onrender.com
+- **Live Backend (Render):** https://twiggy-genie-diso.onrender.com
 - **Live MCP Endpoint:** `https://twiggy-genie-diso.onrender.com/mcp`
-- **Keep-Alive Health Endpoint:** https://twiggy-genie-diso.onrender.com/health
+- **Health Endpoint:** https://twiggy-genie-diso.onrender.com/health
 
 ---
 
 ## 1. System Topology
 
-```mermaid
-flowchart LR
-  UI["React 19 + Vite (Vercel)\nChat · Trace · Cart · Voice · SSE Tracking"]
-  Clerk["Clerk Core 3\nEmail/OTP + Google OAuth"]
-  API["Express Backend (Render Free)\nREST + SSE + Genie Orchestrator"]
-  MCP["/mcp Streamable HTTP\nExact 8 Tools (MCP SDK v1.32.3)"]
-  DB["Neon PostgreSQL\nPrisma 7.10.1 + @prisma/adapter-neon"]
-  Groq["Groq API (OpenAI-compat)\nopenai/gpt-oss-120b + 20b fallback"]
-  Uptime["UptimeRobot (5–10m ping)\nGET /health (DB-free)"]
-  Eval["Evaluator / MCP Inspector"]
-
-  UI -- "Bearer Clerk JWT or Eval JWT" --> API
-  UI <--> Clerk
-  Eval -- "POST /api/eval/token" --> API
-  Eval -- "Bearer Eval JWT" --> MCP
-  API -- "Real MCP Client\n(same Bearer token)" --> MCP
-  API -- "Tool-calling loop" --> Groq
-  API --> DB
-  MCP --> DB
-  Uptime -- "GET /health" --> API
-```
+![Twiggy Genie System Architecture](./.github/assets/system-architecture.jpg)
 
 ### Key Architectural Invariants
 1. **The backend — never the LLM — owns truth.** Prices, integer-paise arithmetic, diet/allergen eligibility, restaurant open status, confirmation validity, high-value gating (`> ₹2,000`), and order lifecycle live exclusively in deterministic service modules (`backend/src/services/*`).
 2. **Genie eats its own dog food.** `backend/src/agent/chat-service.js` connects to `/mcp` over Streamable HTTP via `@modelcontextprotocol/sdk`'s `Client` + `StreamableHTTPClientTransport` (`backend/src/agent/mcp-client.js`), passing the caller's Bearer token verbatim. It never bypasses `/mcp` to mutate carts or orders directly in Postgres.
 3. **Stateless `/mcp` survives restarts.** `backend/src/mcp/server.js` constructs a fresh `McpServer` + `StreamableHTTPServerTransport({ sessionIdGenerator: undefined })` per HTTP request and closes both on `res.on('close')`. Zero in-memory session state.
 4. **Zero global Clerk middleware.** `backend/src/app.js` never calls `clerkMiddleware()` globally so `POST /api/eval/token` and `/mcp` strictly dispatch between isolated eval JWTs and Clerk Core 3 session tokens with zero cross-path fallback.
-5. **Render Free + Neon Free budget protection.** `GET /health` executes **zero database queries** so UptimeRobot prevents Render Free's 15-minute spin-down while letting Neon Free scale to zero when idle. `GET /ready` checks DB connectivity separately with a 3-second cache and rate limit.
+5. **Efficient keep-alive design.** `GET /health` executes **zero database queries** so uptime checks keep the Render service warm while Neon scales to zero when idle. `GET /ready` checks DB connectivity separately with a 3-second cache and rate limit.
 6. **Clean monorepo split.** All server code, Prisma config, dataset, tests, and evals live under `backend/`; the standalone Vite SPA lives under `frontend/`.
 
 ---
@@ -68,8 +48,8 @@ Prisma 7 reads CLI migration connections from `backend/prisma.config.mjs` (`DIRE
 Seeded exclusively from `backend/data/restaurants.json` (120) and `backend/data/dishes.json` (3,000) via `backend/scripts/seed.js`, which refuses to run unless `backend/scripts/audit-data.js` passes (JSON/CSV field parity, FK integrity, valid enums/ranges) and uses idempotent batched `createMany({ skipDuplicates: true })`.
 
 - **Allergen canonicalization (singular):** `peanut`, `tree_nut`, `gluten`, `soy`, `dairy`, `egg`, `shellfish`. Input synonyms (including hyphenated forms, `tree nuts`, `cashew`, `macadamias`, `moongfali`, `soya`, `milk`, `prawns`) normalize to singular keys. Dishes with `vegType: 'egg'` implicitly carry the `'egg'` allergen.
-- **No fabricated data:** No invented ingredients, dish descriptions, stock flags, or allergy-free / cross-contamination guarantees. Every menu, preview, and profile view surfaces the honest dataset disclaimer.
-- **Known dataset characteristics accounted for:**
+- **No fabricated data:** No invented ingredients, dish descriptions, stock flags, or allergy-free / cross-contamination guarantees. Every menu, preview, and profile view surfaces the dataset allergen disclaimer.
+- **Dataset characteristics handled in code:**
   - `spice_level` spans `0..5` (includes `0`).
   - `price_band` spans `1..3`.
   - 9 closed restaurants (`R013`, `R026`, `R039`, `R052`, `R065`, `R078`, `R091`, `R104`, `R117`) blocked in code.
@@ -86,6 +66,8 @@ Seeded exclusively from `backend/data/restaurants.json` (120) and `backend/data/
 ---
 
 ## 4. Authentication, JWT Refresh & Security Isolation
+
+![Twiggy Genie Auth Isolation & Server-Side Guardrails](./.github/assets/auth-security-flow.jpg)
 
 Two explicitly separated token paths in `backend/src/services/auth.js`:
 
@@ -128,27 +110,16 @@ Registered via `@modelcontextprotocol/sdk` v1.32.3 `McpServer.registerTool` usin
 
 ---
 
-## 6. Confirmation Protocol & High-Value Safety
+## 6. Ordering Workflow, Confirmation Protocol & High-Value Safety
 
-```mermaid
-sequenceDiagram
-  participant User
-  participant Agent as Genie Agent / MCP Client
-  participant MCP as /mcp (8 Tools)
-  participant DB as Neon PostgreSQL
+![Twiggy Genie End-to-End Ordering & Safety Workflow](./.github/assets/ordering-workflow.jpg)
 
-  Agent->>MCP: add_to_cart(dish_id, qty)
-  MCP->>DB: Lock cart → re-read → Guardrails → upsert → INVALIDATE pending confirmations → cart.version++
-  Agent->>MCP: preview_order()
-  MCP->>DB: Lock cart → Revalidate → SHA-256 cart_hash → insert PENDING confirmation (TTL 5m)
-  MCP-->>Agent: confirmation_id, total, requires_high_value_approval, expires_at
-  Agent-->>User: Show itemized preview & wait for explicit human approval
-  User->>Agent: Explicit "yes" (and second confirm if > ₹2,000)
-  Agent->>MCP: place_order(confirmation_id, confirm_high_value?, idempotency_key?)
-  MCP->>DB: BEGIN → Lock cart then confirmation → verify owner/PENDING/TTL/hash/guards/>₹2000 → CONSUME once → INSERT order/items/PLACED → CLEAR cart → COMMIT
-```
-
-**Honest limitation:** External MCP clients can invoke `place_order` with `confirm_high_value: true` directly without proving a human clicked a UI button. The backend strictly enforces the protocol (valid unexpired single-use `confirmation_id`, cart hash match, explicit second flag above ₹2,000). The Genie web UI adds a separate explicit checkbox + button step, and `backend/src/routes/chat.js` reads **DB-persisted** `tool_traces` (ignoring client-supplied traces) so approval state cannot be spoofed through `/api/chat`.
+1. `add_to_cart` locks the cart row (`FOR UPDATE`), re-reads state, validates safety/open status, updates items, invalidates any prior pending confirmations, and increments `cart.version`.
+2. `preview_order` revalidates all rules, computes the deterministic SHA-256 `cart_hash`, and inserts a single-use `PENDING` `OrderConfirmation` (5-minute TTL) with `requires_high_value_approval = (total > 2000)`.
+3. The assistant presents the itemized preview and waits for an explicit affirmative confirmation turn from the user.
+4. Orders above **₹2,000** require an explicit **second confirmation step** (checkbox + confirmation click in the web UI, `confirm_high_value: true` in MCP).
+5. `place_order` executes atomically with canonical lock order (`carts → order_confirmations`), verifies ownership/TTL/hash/guardrails, consumes the confirmation once, inserts the order snapshot + `PLACED` event, and clears the cart.
+6. `backend/src/routes/chat.js` reads **DB-persisted** `tool_traces` (ignoring client-supplied traces) so approval state cannot be spoofed through `/api/chat`.
 
 ---
 
@@ -184,4 +155,3 @@ No in-memory `setTimeout()` owns order truth. `backend/src/services/lifecycle.js
 - **Hinglish (Bonus):** Offline two-stage detector (`backend/src/agent/language.js`) checks Devanagari Unicode first, then Romanized Hinglish lexicons/bigrams — keeping MCP tool names and arguments canonical English/typed.
 - **Voice (Bonus):** Browser-native Web Speech API (`frontend/src/hooks/useVoiceInput.js`, `useVoiceOutput.js`). Editable transcript only, explicit mic click, Romanized Hinglish prefers `en-IN` voice, echo lockout cancels TTS when mic starts and stops recognition while speaking. ReDoS-safe `stripTextForSpeech()` handles Unicode cleanly.
 - **Frontend Stability (`frontend/src/`):** Ref-stabilized `getToken` (`session.jsx`) and `streamingRef` / `loadedSessionKeyRef` / `sessionGenRef` guards (`App.jsx`) prevent Clerk token refreshes from wiping live chat streams; initial load retries up to 3× (`1s → 2s → 4s`); `SuggestionsBar.jsx` renders dynamic `‹` / `›` overflow buttons; `ProfileModal.jsx` and `AuthGate.jsx` use FSSAI semantic diet colors (`veg`/`jain` green, `eggetarian` ochre, `nonveg` crimson); `OrderTrackingCard.jsx` exposes click-to-copy full Order UUIDs.
-- **Deferred:** Group orders via shared link (out of scope to keep M1–M6 rock-solid).
