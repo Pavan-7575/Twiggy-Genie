@@ -4,7 +4,6 @@ India AI Open Round 2 — AI Engineer (Build): a food-ordering Commerce API, rem
 
 - **Architecture & Threat Model:** [ARCHITECTURE.md](./ARCHITECTURE.md)
 - **Verification & Eval Report:** [EVAL_REPORT.md](./EVAL_REPORT.md)
-- **5-Day AI Walkthrough Study Guide:** [WALKTHROUGH_GUIDE.md](./WALKTHROUGH_GUIDE.md)
 - **Frozen Module Contracts:** [CONTRACTS.md](./CONTRACTS.md)
 
 ---
@@ -68,26 +67,30 @@ npx @modelcontextprotocol/inspector --server-url https://YOUR-BACKEND.onrender.c
 
 ```bash
 # 1. Install backend & frontend dependencies
-npm install
+npm --prefix backend install
 npm --prefix frontend install
 
-# 2. Configure environment variables (placeholders only in .env.example)
-cp .env.example .env
+# 2. Configure environment variables (placeholders only in backend/.env.example)
+cp backend/.env.example backend/.env
 # Also create frontend/.env with ONLY VITE_ variables:
 #   VITE_API_BASE_URL=http://localhost:3000
 #   VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
 
 # 3. Validate dataset & Prisma 7 schema, run migrations, seed 120 restaurants + 3,000 dishes
-npm run db:audit
+npm --prefix backend run db:audit
+cd backend
 npx prisma validate
 npx prisma generate
 npm run db:migrate
 npm run db:seed
+cd ..
 
 # 4. Run backend (port 3000) and frontend (port 5173)
-npm run dev
+npm --prefix backend run dev
 npm --prefix frontend run dev
 ```
+
+*(Deployment note: set **Render Root Directory** to `backend` and **Vercel Root Directory** to `frontend`.)*
 
 ---
 
